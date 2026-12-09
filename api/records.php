@@ -14,6 +14,37 @@ if (!is_array($input)) {
 $action = $input['action'] ?? '';
 $pdo = getDb();
 
+if ($action === 'reset_all') {
+    $tablesToClear = ['liquids', 'medications', 'exams', 'shifts', 'invoices'];
+    foreach ($tablesToClear as $tbl) {
+        $pdo->exec("DELETE FROM `{$tbl}`");
+    }
+
+    $emptyPatient = [
+        'fullName' => 'Paciente',
+        'age' => '',
+        'birthDate' => '',
+        'bloodType' => '',
+        'weight' => '',
+        'height' => '',
+        'allergies' => '',
+        'diagnoses' => '',
+        'doctors' => '',
+        'emergencyContacts' => '',
+        'updatedBy' => (string) ($input['updatedBy'] ?? 'Sistema'),
+        'updatedAt' => gmdate('c'),
+    ];
+    $json = json_encode($emptyPatient, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $stmt = $pdo->prepare('
+        INSERT INTO `patient_profile` (`id`, `data`)
+        VALUES (\'main\', :data)
+        ON DUPLICATE KEY UPDATE `data` = VALUES(`data`)
+    ');
+    $stmt->execute([':data' => $json]);
+
+    jsonResponse(['ok' => true, 'patient' => $emptyPatient]);
+}
+
 if ($action === 'save_patient') {
     $payload = $input['payload'] ?? null;
     if (!is_array($payload)) {

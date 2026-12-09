@@ -703,6 +703,68 @@ export default function App() {
     }
   };
 
+  const handleAddCaregiver = async (cg) => {
+    const duplicate = caregivers.some((c) => String(c.pin) === String(cg.pin));
+    if (duplicate) {
+      showToast('Ese PIN ya está en uso por otro familiar.', 'error');
+      return false;
+    }
+    return addRecord('caregivers', cg, `Cuidador ${cg.name} agregado`);
+  };
+
+  const handleUpdateCaregiver = async (id, cg) => {
+    const duplicate = caregivers.some(
+      (c) => c.id !== id && String(c.pin) === String(cg.pin)
+    );
+    if (duplicate) {
+      showToast('Ese PIN ya pertenece a otro cuidador.', 'error');
+      return false;
+    }
+    const ok = await updateRecord('caregivers', id, cg, 'Datos del cuidador actualizados');
+    if (ok && activeCaregiver?.id === id) {
+      setActiveCaregiver((prev) => ({ ...prev, ...cg }));
+    }
+    return ok;
+  };
+
+  const handleDeleteCaregiver = (cg) => {
+    if (caregivers.length <= 1) {
+      showToast('Debe existir al menos un cuidador autorizado.', 'error');
+      return;
+    }
+    setConfirmModal({
+      title: `Eliminar a ${cg.name}`,
+      message: 'Esta persona ya no podrá ingresar con su PIN.',
+      onConfirm: async () => {
+        await deleteRecord('caregivers', cg.id, 'Cuidador eliminado');
+        if (activeCaregiver?.id === cg.id) {
+          setActiveCaregiver(null);
+        }
+      },
+    });
+  };
+
+  const resetAllData = async () => {
+    try {
+      const res = await postRecordAction({
+        action: 'reset_all',
+        updatedBy: activeCaregiver?.name || 'Familiar',
+      });
+      setLiquids([]);
+      setMedications([]);
+      setExams([]);
+      setShifts([]);
+      setInvoices([]);
+      if (res.patient) setPatient(res.patient);
+      showToast('Todos los datos fueron restablecidos a 0');
+      return true;
+    } catch (err) {
+      console.error(err);
+      showToast('No se pudieron restablecer los datos.', 'error');
+      return false;
+    }
+  };
+
   // Si no ha ingresado PIN, mostrar pantalla de acceso numérico
   if (!activeCaregiver) {
     return (
@@ -819,7 +881,10 @@ export default function App() {
               activeCaregiver={activeCaregiver}
               pendingExamsCount={pendingExamsCount}
               invoices={invoices}
-              caregiversCount={caregivers.length}
+              caregivers={caregivers}
+              onAddCaregiver={handleAddCaregiver}
+              onUpdateCaregiver={handleUpdateCaregiver}
+              onDeleteCaregiver={handleDeleteCaregiver}
               onNavigate={setActiveTab}
               onSwitchUser={() => setActiveCaregiver(null)}
             />
@@ -912,47 +977,15 @@ export default function App() {
 
           {activeTab === 'settings' && (
             <SettingsView
-              caregivers={caregivers}
-              activeCaregiver={activeCaregiver}
+              dataCounts={{
+                liquids: liquids.length,
+                medications: medications.length,
+                exams: exams.length,
+                shifts: shifts.length,
+                invoices: invoices.length,
+              }}
+              onResetAll={resetAllData}
               onBack={() => setActiveTab('more')}
-              onAdd={async (cg) => {
-                const duplicate = caregivers.some((c) => String(c.pin) === String(cg.pin));
-                if (duplicate) {
-                  showToast('Ese PIN ya está en uso por otro familiar.', 'error');
-                  return false;
-                }
-                return addRecord('caregivers', cg, `Cuidador ${cg.name} agregado`);
-              }}
-              onUpdate={async (id, cg) => {
-                const duplicate = caregivers.some(
-                  (c) => c.id !== id && String(c.pin) === String(cg.pin)
-                );
-                if (duplicate) {
-                  showToast('Ese PIN ya pertenece a otro cuidador.', 'error');
-                  return false;
-                }
-                const ok = await updateRecord('caregivers', id, cg, 'Datos del cuidador actualizados');
-                if (ok && activeCaregiver.id === id) {
-                  setActiveCaregiver((prev) => ({ ...prev, ...cg }));
-                }
-                return ok;
-              }}
-              onDelete={(cg) => {
-                if (caregivers.length <= 1) {
-                  showToast('Debe existir al menos un cuidador autorizado.', 'error');
-                  return;
-                }
-                setConfirmModal({
-                  title: `Eliminar a ${cg.name}`,
-                  message: 'Esta persona ya no podrá ingresar con su PIN.',
-                  onConfirm: async () => {
-                    await deleteRecord('caregivers', cg.id, 'Cuidador eliminado');
-                    if (activeCaregiver.id === cg.id) {
-                      setActiveCaregiver(null);
-                    }
-                  },
-                });
-              }}
             />
           )}
         </main>
@@ -2186,7 +2219,10 @@ function MoreMenuView({
   activeCaregiver,
   pendingExamsCount,
   invoices,
-  caregiversCount,
+  caregivers,
+  onAddCaregiver,
+  onUpdateCaregiver,
+  onDeleteCaregiver,
   onNavigate,
   onSwitchUser,
 }) {
@@ -2222,8 +2258,8 @@ function MoreMenuView({
     },
     {
       id: 'settings',
-      title: 'Ajustes y Cuidadores',
-      subtitle: `${caregiversCount} familiares con PIN activo`,
+      title: 'Configuración',
+      subtitle: 'Restablecer datos en 0 y ajustes del sistema',
       icon: Settings,
       bg: '#EFE4F7',
       color: '#7C3AED',
@@ -2263,6 +2299,26 @@ function MoreMenuView({
             </button>
           );
         })}
+      </div>
+
+      {/* Gestión directa de Cuidadores y PINs en Más Opciones */}
+      <div className="pt-2 border-t border-slate-100">
+        <div className="mb-3 flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-extrabold text-slate-900">Cuidadores y PINs</h2>
+            <p className="text-xs text-slate-500">Agrega, cambia o elimina accesos familiares</p>
+          </div>
+          <span className="px-2.5 py-1 rounded-xl bg-[#E0F2F7] text-[#1C8A9E] text-xs font-bold">
+            {caregivers.length} activos
+          </span>
+        </div>
+        <CaregiversManager
+          caregivers={caregivers}
+          activeCaregiver={activeCaregiver}
+          onAdd={onAddCaregiver}
+          onUpdate={onUpdateCaregiver}
+          onDelete={onDeleteCaregiver}
+        />
       </div>
 
       <button
@@ -2888,9 +2944,9 @@ function InvoicesView({ invoices, onBack, onAdd, onViewFile, onDelete }) {
 }
 
 // ============================================================================
-// 14. MÓDULO G: AJUSTES Y GESTIÓN DE USUARIOS (PIN ÚNICO)
+// 14. GESTIÓN DE CUIDADORES (REUTILIZABLE) Y CONFIGURACIÓN (RESET EN 0)
 // ============================================================================
-function SettingsView({ caregivers, activeCaregiver, onBack, onAdd, onUpdate, onDelete }) {
+function CaregiversManager({ caregivers, activeCaregiver, onAdd, onUpdate, onDelete }) {
   const [editingId, setEditingId] = useState(null);
   const [name, setName] = useState('');
   const [role, setRole] = useState('');
@@ -2926,24 +2982,13 @@ function SettingsView({ caregivers, activeCaregiver, onBack, onAdd, onUpdate, on
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center gap-3">
-        <button onClick={onBack} className="p-2.5 rounded-2xl bg-slate-100 text-slate-600">
-          <ChevronLeft className="w-5 h-5" />
-        </button>
-        <div>
-          <h1 className="text-xl font-extrabold text-slate-900">Cuidadores y PINs</h1>
-          <p className="text-xs text-slate-500">Gestiona quién tiene acceso a la app</p>
-        </div>
-      </div>
-
-      {/* Formulario Crear / Editar Cuidador */}
+    <div className="space-y-4">
       <form
         onSubmit={handleSubmit}
         className="p-4 rounded-3xl bg-[#F8FAFC] border border-slate-100 space-y-3"
       >
         <p className="text-xs font-extrabold text-slate-700 uppercase">
-          {editingId ? 'Editar cuidador' : 'Agregar nuevo cuidador'}
+          {editingId ? 'Editar cuidador y PIN' : 'Agregar nuevo cuidador'}
         </p>
         <div className="grid grid-cols-2 gap-2.5">
           <input
@@ -3008,7 +3053,6 @@ function SettingsView({ caregivers, activeCaregiver, onBack, onAdd, onUpdate, on
         </div>
       </form>
 
-      {/* Lista de cuidadores */}
       <div className="space-y-2.5">
         {caregivers.map((cg) => (
           <div
@@ -3038,20 +3082,192 @@ function SettingsView({ caregivers, activeCaregiver, onBack, onAdd, onUpdate, on
             </div>
             <div className="flex items-center gap-1">
               <button
+                type="button"
                 onClick={() => startEdit(cg)}
                 className="p-2 rounded-xl text-slate-400 hover:text-[#1C8A9E] hover:bg-slate-50"
+                title="Editar cuidador o cambiar PIN"
               >
                 <Edit3 className="w-4 h-4" />
               </button>
               <button
+                type="button"
                 onClick={() => onDelete(cg)}
                 className="p-2 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50"
+                title="Eliminar cuidador"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
             </div>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+function SettingsView({ dataCounts, onResetAll, onBack }) {
+  const [step, setStep] = useState(0); // 0: inicial | 1: segunda advertencia | 2: confirmación escrita
+  const [acceptedRisk, setAcceptedRisk] = useState(false);
+  const [confirmWord, setConfirmWord] = useState('');
+  const [resetting, setResetting] = useState(false);
+
+  const totalRecords =
+    dataCounts.liquids +
+    dataCounts.medications +
+    dataCounts.exams +
+    dataCounts.shifts +
+    dataCounts.invoices;
+
+  const cancelReset = () => {
+    setStep(0);
+    setAcceptedRisk(false);
+    setConfirmWord('');
+  };
+
+  const handleFinalReset = async () => {
+    if (!acceptedRisk || confirmWord.trim().toUpperCase() !== 'BORRAR') return;
+    setResetting(true);
+    const ok = await onResetAll();
+    setResetting(false);
+    if (ok) cancelReset();
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center gap-3">
+        <button onClick={onBack} className="p-2.5 rounded-2xl bg-slate-100 text-slate-600">
+          <ChevronLeft className="w-5 h-5" />
+        </button>
+        <div>
+          <h1 className="text-xl font-extrabold text-slate-900">Configuración</h1>
+          <p className="text-xs text-slate-500">Estado de la base de datos y reinicio</p>
+        </div>
+      </div>
+
+      {/* Resumen actual en MySQL */}
+      <div className="p-4 rounded-3xl bg-white border border-slate-100 shadow-2xs space-y-2">
+        <p className="text-xs font-extrabold text-slate-500 uppercase">Registros almacenados</p>
+        <div className="grid grid-cols-2 gap-2 text-xs text-slate-700">
+          <div className="p-2.5 rounded-2xl bg-slate-50">
+            Líquidos: <strong>{dataCounts.liquids}</strong>
+          </div>
+          <div className="p-2.5 rounded-2xl bg-slate-50">
+            Medicamentos: <strong>{dataCounts.medications}</strong>
+          </div>
+          <div className="p-2.5 rounded-2xl bg-slate-50">
+            Exámenes: <strong>{dataCounts.exams}</strong>
+          </div>
+          <div className="p-2.5 rounded-2xl bg-slate-50">
+            Turnos: <strong>{dataCounts.shifts}</strong>
+          </div>
+          <div className="p-2.5 rounded-2xl bg-slate-50 col-span-2">
+            Facturas y gastos: <strong>{dataCounts.invoices}</strong>
+          </div>
+        </div>
+      </div>
+
+      {/* Zona de Peligro: Restablecer todos los datos en 0 */}
+      <div className="p-5 rounded-3xl bg-rose-50/80 border-2 border-rose-200 space-y-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+            <AlertCircle className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-base font-extrabold text-rose-900">
+              Restablecer todos los datos en 0
+            </h2>
+            <p className="text-xs text-rose-700 mt-1 leading-relaxed">
+              <strong>Advertencia 1:</strong> Esta acción vaciará por completo la base de datos de
+              líquidos, medicamentos, exámenes, turnos, facturas e historia del paciente.
+              Los cuidadores y sus PINs se conservarán para que puedas seguir entrando.
+            </p>
+          </div>
+        </div>
+
+        {step === 0 && (
+          <button
+            type="button"
+            onClick={() => setStep(1)}
+            className="w-full py-3.5 rounded-2xl bg-rose-600 text-white text-sm font-extrabold shadow-xs active:scale-95 transition"
+          >
+            Restablecer todos los datos en 0
+          </button>
+        )}
+
+        {step === 1 && (
+          <div className="p-4 rounded-2xl bg-white border border-rose-200 space-y-3">
+            <p className="text-xs font-extrabold text-rose-700 uppercase">
+              ⚠️ Advertencia 2 de 3: Acción irreversible
+            </p>
+            <p className="text-xs text-slate-700 leading-relaxed">
+              Se eliminarán permanentemente <strong>{totalRecords} registros</strong> y la ficha
+              médica actual en MySQL. <strong>No hay forma de recuperarlos después.</strong>
+            </p>
+            <label className="flex items-start gap-2.5 text-xs text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={acceptedRisk}
+                onChange={(e) => setAcceptedRisk(e.target.checked)}
+                className="mt-0.5 rounded border-rose-300 text-rose-600"
+              />
+              <span>Entiendo que todos los datos quedarán en 0 y no se pueden recuperar.</span>
+            </label>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={cancelReset}
+                className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={!acceptedRisk}
+                onClick={() => setStep(2)}
+                className="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold disabled:opacity-40"
+              >
+                Continuar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {step === 2 && (
+          <div className="p-4 rounded-2xl bg-white border-2 border-rose-400 space-y-3">
+            <p className="text-xs font-extrabold text-rose-700 uppercase">
+              🛑 Advertencia 3 de 3: Confirmación final
+            </p>
+            <p className="text-xs text-slate-700">
+              Para confirmar el borrado total en la base de datos, escribe la palabra{' '}
+              <strong className="text-rose-700">BORRAR</strong>:
+            </p>
+            <input
+              type="text"
+              value={confirmWord}
+              onChange={(e) => setConfirmWord(e.target.value)}
+              placeholder="Escribe BORRAR"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-rose-300 text-sm font-bold tracking-wider uppercase"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={cancelReset}
+                disabled={resetting}
+                className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={resetting || confirmWord.trim().toUpperCase() !== 'BORRAR'}
+                onClick={handleFinalReset}
+                className="flex-1 py-2.5 rounded-xl bg-rose-700 text-white text-xs font-extrabold disabled:opacity-40"
+              >
+                {resetting ? 'Borrando...' : 'Sí, dejar todo en 0'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
