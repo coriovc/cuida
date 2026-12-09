@@ -2535,8 +2535,10 @@ function HistoryView({ patient, onBack, onSave }) {
   const [form, setForm] = useState(patient);
 
   useEffect(() => {
-    setForm(patient);
-  }, [patient]);
+    if (!editing) {
+      setForm(patient);
+    }
+  }, [patient, editing]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -2561,7 +2563,10 @@ function HistoryView({ patient, onBack, onSave }) {
         </div>
         {!editing && (
           <button
-            onClick={() => setEditing(true)}
+            onClick={() => {
+              setForm(patient);
+              setEditing(true);
+            }}
             className="px-3.5 py-2 rounded-2xl bg-[#E0F2F7] text-[#1C8A9E] text-xs font-bold flex items-center gap-1.5"
           >
             <Edit3 className="w-3.5 h-3.5" /> Editar
@@ -2584,7 +2589,7 @@ function HistoryView({ patient, onBack, onSave }) {
               <input
                 type={f.type || 'text'}
                 value={form[f.key] || ''}
-                onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                onChange={(e) => setForm((prev) => ({ ...prev, [f.key]: e.target.value }))}
                 className="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
               />
             </div>
@@ -2601,7 +2606,7 @@ function HistoryView({ patient, onBack, onSave }) {
               <textarea
                 rows={2}
                 value={form[f.key] || ''}
-                onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                onChange={(e) => setForm((prev) => ({ ...prev, [f.key]: e.target.value }))}
                 className="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
               />
             </div>
