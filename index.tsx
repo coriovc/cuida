@@ -37,7 +37,14 @@ import {
   Paperclip,
   UserCheck,
   Sparkles,
+  Download,
 } from 'lucide-react';
+import {
+  ReportPeriodMode,
+  getPeriodRange,
+  filterByDateRange,
+  downloadSectionPdf,
+} from './src/pdfReport';
 
 // ============================================================================
 // 1. CONFIGURACIÓN DE API MYSQL + PHP
@@ -812,7 +819,9 @@ export default function App() {
             <LiquidsView
               liquids={liquids}
               todayFluidStats={todayFluidStats}
+              patientName={patient?.fullName}
               onAdd={(data) => addRecord('liquids', data, 'Registro hídrico guardado')}
+              onUpdate={(id, data) => updateRecord('liquids', id, data, 'Registro hídrico actualizado')}
               onDelete={(id) =>
                 setConfirmModal({
                   title: 'Eliminar registro',
@@ -826,7 +835,9 @@ export default function App() {
           {activeTab === 'meds' && (
             <MedicationsView
               medications={medications}
+              patientName={patient?.fullName}
               onAdd={(data) => addRecord('medications', data, 'Toma de medicamento registrada')}
+              onUpdate={(id, data) => updateRecord('medications', id, data, 'Toma actualizada')}
               onDelete={(id) =>
                 setConfirmModal({
                   title: 'Eliminar toma',
@@ -842,6 +853,7 @@ export default function App() {
               shifts={shifts}
               caregivers={caregivers}
               activeCaregiver={activeCaregiver}
+              patientName={patient?.fullName}
               onAssign={async (date, slotId, slotLabel, range) => {
                 const existing = shifts.find((s) => s.date === date && s.slotId === slotId);
                 if (existing) {
@@ -872,6 +884,7 @@ export default function App() {
               onRelease={(shiftId) =>
                 deleteRecord('shifts', shiftId, 'Turno liberado correctamente')
               }
+              onUpdate={(id, data) => updateRecord('shifts', id, data, 'Turno actualizado')}
               onAddCustom={(data) => addRecord('shifts', data, 'Turno personalizado agregado')}
             />
           )}
@@ -893,8 +906,10 @@ export default function App() {
           {activeTab === 'exams' && (
             <ExamsView
               exams={exams}
+              patientName={patient?.fullName}
               onBack={() => setActiveTab('more')}
               onAdd={(data) => addRecord('exams', data, 'Examen médico agregado')}
+              onUpdate={(id, data) => updateRecord('exams', id, data, 'Examen actualizado')}
               onToggleStatus={(exam) =>
                 updateRecord(
                   'exams',
@@ -951,6 +966,7 @@ export default function App() {
           {activeTab === 'invoices' && (
             <InvoicesView
               invoices={invoices}
+              patientName={patient?.fullName}
               onBack={() => setActiveTab('more')}
               onAdd={async (data, file) => {
                 let attachment = null;
@@ -964,6 +980,7 @@ export default function App() {
                 }
                 return addRecord('invoices', { ...data, attachment }, 'Gasto registrado correctamente');
               }}
+              onUpdate={(id, data) => updateRecord('invoices', id, data, 'Factura actualizada')}
               onViewFile={setViewingFile}
               onDelete={(id) =>
                 setConfirmModal({
@@ -1341,19 +1358,114 @@ function HomeView({
   );
 }
 
+function PdfReportModal({ open, onClose, title, records, onGenerate }: any) {
+  const [mode, setMode] = useState<ReportPeriodMode>('daily');
+  const [startDate, setStartDate] = useState(getTodayStr());
+  const [endDate, setEndDate] = useState(getTodayStr());
+
+  if (!open) return null;
+
+  const { start, end, label } = getPeriodRange(mode, startDate, endDate);
+  const matched = filterByDateRange(records, start, end);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-end sm:items-center justify-center">
+      <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-lg font-extrabold text-slate-900">Descargar Reporte PDF</h3>
+            <p className="text-xs text-slate-500">{title}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-xl bg-slate-100 text-slate-500"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          {[
+            { id: 'daily', label: 'Diario (Hoy)' },
+            { id: 'weekly', label: 'Semanal (7d)' },
+            { id: 'custom', label: 'Elegir días' },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setMode(opt.id as ReportPeriodMode)}
+              className={`py-2.5 px-2 rounded-2xl text-xs font-bold border transition ${
+                mode === opt.id
+                  ? 'bg-[#1C8A9E] border-[#1C8A9E] text-white'
+                  : 'bg-slate-50 border-slate-200 text-slate-600'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        {mode === 'custom' && (
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">Desde</label>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="w-full px-3 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">Hasta</label>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="w-full px-3 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="p-3 rounded-2xl bg-[#E0F2F7]/60 text-xs text-slate-700 flex items-center justify-between">
+          <span>Período: <strong>{label}</strong></span>
+          <span className="font-extrabold text-[#1C8A9E]">{matched.length} reg.</span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            onGenerate(matched, label, start, end);
+            onClose();
+          }}
+          className="w-full py-3.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm active:scale-95 transition"
+        >
+          <Download className="w-4 h-4" />
+          Descargar PDF
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // ============================================================================
 // 7. MÓDULO A: CONTROL DE LÍQUIDOS (BALANCE HÍDRICO)
 // ============================================================================
-function LiquidsView({ liquids, todayFluidStats, onAdd, onDelete }) {
-  const [modalType, setModalType] = useState(null); // 'ingesta' | 'drenaje' | null
+function LiquidsView({ liquids, todayFluidStats, patientName, onAdd, onUpdate, onDelete }: any) {
+  const [modalType, setModalType] = useState<string | null>(null); // 'ingesta' | 'drenaje' | null
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [liquidType, setLiquidType] = useState('Agua');
   const [amountMl, setAmountMl] = useState('200');
   const [date, setDate] = useState(getTodayStr());
   const [time, setTime] = useState(getCurrentTimeStr());
   const [notes, setNotes] = useState('');
   const [filter, setFilter] = useState('all'); // all | ingesta | drenaje
+  const [showPdfModal, setShowPdfModal] = useState(false);
 
   const openModal = (type) => {
+    setEditingId(null);
     setModalType(type);
     setDate(getTodayStr());
     setTime(getCurrentTimeStr());
@@ -1367,12 +1479,22 @@ function LiquidsView({ liquids, todayFluidStats, onAdd, onDelete }) {
     }
   };
 
+  const openEditModal = (item) => {
+    setEditingId(item.id);
+    setModalType(item.category || 'ingesta');
+    setLiquidType(item.liquidType || (item.category === 'ingesta' ? 'Agua' : 'Orina'));
+    setAmountMl(String(item.amountMl || 200));
+    setDate(item.date || getTodayStr());
+    setTime(item.time || getCurrentTimeStr());
+    setNotes(item.notes || '');
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     const numericMl = Number(amountMl);
     if (!numericMl || numericMl <= 0) return;
 
-    const ok = await onAdd({
+    const payload = {
       category: modalType,
       liquidType: modalType === 'ingesta' ? liquidType : liquidType || 'Orina',
       amountMl: numericMl,
@@ -1380,17 +1502,32 @@ function LiquidsView({ liquids, todayFluidStats, onAdd, onDelete }) {
       time,
       notes: notes.trim(),
       timestampKey: `${date}T${time}`,
-    });
-    if (ok) setModalType(null);
+    };
+
+    const ok = editingId ? await onUpdate(editingId, payload) : await onAdd(payload);
+    if (ok) {
+      setModalType(null);
+      setEditingId(null);
+    }
   };
 
   const filtered = liquids.filter((l) => (filter === 'all' ? true : l.category === filter));
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-extrabold text-slate-900">Balance Hídrico</h1>
-        <p className="text-xs text-slate-500 mt-0.5">Control diario de ingesta y drenaje en ml</p>
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-extrabold text-slate-900">Balance Hídrico</h1>
+          <p className="text-xs text-slate-500 mt-0.5">Control diario de ingesta y drenaje en ml</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowPdfModal(true)}
+          className="px-3 py-2 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1.5 hover:bg-slate-200 active:scale-95 transition shrink-0"
+        >
+          <Download className="w-3.5 h-3.5" />
+          PDF
+        </button>
       </div>
 
       {/* Resumen diario superior */}
@@ -1512,12 +1649,24 @@ function LiquidsView({ liquids, todayFluidStats, onAdd, onDelete }) {
                     <AuditBadge createdBy={item.createdBy} createdAt={item.createdAt} />
                   </div>
                 </div>
-                <button
-                  onClick={() => onDelete(item.id)}
-                  className="p-2 text-slate-300 hover:text-rose-500 transition"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(item)}
+                    className="p-2 text-slate-300 hover:text-[#1C8A9E] transition"
+                    title="Editar registro"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDelete(item.id)}
+                    className="p-2 text-slate-300 hover:text-rose-500 transition"
+                    title="Eliminar registro"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             );
           })}
@@ -1533,7 +1682,13 @@ function LiquidsView({ liquids, todayFluidStats, onAdd, onDelete }) {
           >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold text-slate-900">
-                {modalType === 'ingesta' ? 'Registrar Ingesta' : 'Registrar Drenaje / Orina'}
+                {editingId
+                  ? modalType === 'ingesta'
+                    ? 'Editar Ingesta'
+                    : 'Editar Drenaje / Orina'
+                  : modalType === 'ingesta'
+                  ? 'Registrar Ingesta'
+                  : 'Registrar Drenaje / Orina'}
               </h3>
               <button
                 type="button"
@@ -1668,11 +1823,48 @@ function LiquidsView({ liquids, todayFluidStats, onAdd, onDelete }) {
                 modalType === 'ingesta' ? 'bg-[#1C8A9E]' : 'bg-[#E68A3E]'
               }`}
             >
-              Guardar Registro
+              {editingId ? 'Guardar Cambios' : 'Guardar Registro'}
             </button>
           </form>
         </div>
       )}
+
+      <PdfReportModal
+        open={showPdfModal}
+        onClose={() => setShowPdfModal(false)}
+        title="Balance Hídrico (Líquidos)"
+        records={liquids}
+        onGenerate={(matched, label, start, end) => {
+          const intake = matched
+            .filter((l) => l.category === 'ingesta')
+            .reduce((acc, l) => acc + (Number(l.amountMl) || 0), 0);
+          const output = matched
+            .filter((l) => l.category === 'drenaje')
+            .reduce((acc, l) => acc + (Number(l.amountMl) || 0), 0);
+          const balance = intake - output;
+          downloadSectionPdf({
+            title: 'Reporte de Balance Hídrico (Líquidos)',
+            patientName,
+            periodLabel: label,
+            summaryLines: [
+              `Total Ingesta: ${intake} ml   |   Total Drenaje: ${output} ml   |   Balance: ${
+                balance > 0 ? `+${balance}` : balance
+              } ml`,
+            ],
+            columns: ['Fecha', 'Hora', 'Tipo', 'Detalle', 'Cantidad (ml)', 'Notas', 'Registrado por'],
+            rows: matched.map((l) => [
+              l.date || '',
+              l.time || '',
+              l.category === 'ingesta' ? 'Ingesta' : 'Drenaje',
+              l.liquidType || '',
+              `${l.category === 'ingesta' ? '+' : '-'}${l.amountMl || 0}`,
+              l.notes || '—',
+              l.createdBy || 'Familiar',
+            ]),
+            filename: `reporte-liquidos-${start}-a-${end}.pdf`,
+          });
+        }}
+      />
     </div>
   );
 }
@@ -1680,8 +1872,10 @@ function LiquidsView({ liquids, todayFluidStats, onAdd, onDelete }) {
 // ============================================================================
 // 8. MÓDULO B: CONTROL DE MEDICAMENTOS (LÍNEA DE TIEMPO)
 // ============================================================================
-function MedicationsView({ medications, onAdd, onDelete }) {
+function MedicationsView({ medications, patientName, onAdd, onUpdate, onDelete }: any) {
   const [showModal, setShowModal] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [showPdfModal, setShowPdfModal] = useState(false);
   const [name, setName] = useState('');
   const [dose, setDose] = useState('');
   const [date, setDate] = useState(getTodayStr());
@@ -1711,6 +1905,7 @@ function MedicationsView({ medications, onAdd, onDelete }) {
   }, [medications]);
 
   const openQuickModal = () => {
+    setEditingId(null);
     setName('');
     setDose('');
     setDate(getTodayStr());
@@ -1719,35 +1914,59 @@ function MedicationsView({ medications, onAdd, onDelete }) {
     setShowModal(true);
   };
 
+  const openEditModal = (med) => {
+    setEditingId(med.id);
+    setName(med.name || '');
+    setDose(med.dose || '');
+    setDate(med.date || getTodayStr());
+    setTime(med.time || getCurrentTimeStr());
+    setNotes(med.notes || '');
+    setShowModal(true);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!name.trim() || !dose.trim()) return;
-    const ok = await onAdd({
+    const payload = {
       name: name.trim(),
       dose: dose.trim(),
       date,
       time,
       notes: notes.trim(),
       timestampKey: `${date}T${time}`,
-    });
-    if (ok) setShowModal(false);
+    };
+    const ok = editingId ? await onUpdate(editingId, payload) : await onAdd(payload);
+    if (ok) {
+      setShowModal(false);
+      setEditingId(null);
+    }
   };
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900">Medicamentos</h1>
           <p className="text-xs text-slate-500 mt-0.5">Línea de tiempo cronológica de tomas</p>
         </div>
-        <button
-          type="button"
-          onClick={openQuickModal}
-          className="px-4 py-2.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition"
-        >
-          <Plus className="w-4 h-4" />
-          Nueva toma
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowPdfModal(true)}
+            className="px-3 py-2.5 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1.5 hover:bg-slate-200 active:scale-95 transition"
+          >
+            <Download className="w-3.5 h-3.5" />
+            PDF
+          </button>
+          <button
+            type="button"
+            onClick={openQuickModal}
+            className="px-3.5 py-2.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition"
+          >
+            <Plus className="w-4 h-4" />
+            Nueva
+          </button>
+        </div>
       </div>
 
       {groupedByDay.length === 0 ? (
@@ -1795,12 +2014,24 @@ function MedicationsView({ medications, onAdd, onDelete }) {
                         )}
                         <AuditBadge createdBy={med.createdBy} createdAt={med.createdAt} />
                       </div>
-                      <button
-                        onClick={() => onDelete(med.id)}
-                        className="p-1.5 text-slate-300 hover:text-rose-500"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(med)}
+                          className="p-1.5 text-slate-300 hover:text-[#1C8A9E]"
+                          title="Editar toma"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDelete(med.id)}
+                          className="p-1.5 text-slate-300 hover:text-rose-500"
+                          title="Eliminar toma"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -1818,7 +2049,9 @@ function MedicationsView({ medications, onAdd, onDelete }) {
             className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-extrabold text-slate-900">Registrar Toma Rápida</h3>
+              <h3 className="text-lg font-extrabold text-slate-900">
+                {editingId ? 'Editar Toma de Medicamento' : 'Registrar Toma Rápida'}
+              </h3>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
@@ -1915,11 +2148,36 @@ function MedicationsView({ medications, onAdd, onDelete }) {
               type="submit"
               className="w-full py-3.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-sm shadow-md active:scale-95 transition"
             >
-              Confirmar Suministro
+              {editingId ? 'Guardar Cambios' : 'Confirmar Suministro'}
             </button>
           </form>
         </div>
       )}
+
+      <PdfReportModal
+        open={showPdfModal}
+        onClose={() => setShowPdfModal(false)}
+        title="Medicamentos Suministrados"
+        records={medications}
+        onGenerate={(matched, label, start, end) => {
+          downloadSectionPdf({
+            title: 'Reporte de Medicamentos Suministrados',
+            patientName,
+            periodLabel: label,
+            summaryLines: [`Total de tomas registradas: ${matched.length}`],
+            columns: ['Fecha', 'Hora', 'Medicamento', 'Dosis', 'Observaciones', 'Registrado por'],
+            rows: matched.map((m) => [
+              m.date || '',
+              m.time || '',
+              m.name || '',
+              m.dose || '',
+              m.notes || '—',
+              m.createdBy || 'Familiar',
+            ]),
+            filename: `reporte-medicamentos-${start}-a-${end}.pdf`,
+          });
+        }}
+      />
     </div>
   );
 }
@@ -1927,12 +2185,25 @@ function MedicationsView({ medications, onAdd, onDelete }) {
 // ============================================================================
 // 9. MÓDULO E: TURNOS DE CUIDADO FAMILIAR
 // ============================================================================
-function ShiftsView({ shifts, activeCaregiver, onAssign, onRelease, onAddCustom }: any) {
+function ShiftsView({
+  shifts,
+  caregivers = [],
+  activeCaregiver,
+  patientName,
+  onAssign,
+  onRelease,
+  onUpdate,
+  onAddCustom,
+}: any) {
   const [viewMode, setViewMode] = useState('day'); // day | week
   const [selectedDate, setSelectedDate] = useState(getTodayStr());
   const [showCustomModal, setShowCustomModal] = useState(false);
+  const [editingShift, setEditingShift] = useState<any>(null);
   const [customLabel, setCustomLabel] = useState('');
-  const [customRange, setCustomRange] = useState('10:00 - 12:00');
+  const [startTime, setStartTime] = useState('10:00');
+  const [endTime, setEndTime] = useState('12:00');
+  const [editCaregiverName, setEditCaregiverName] = useState('');
+  const [showPdfModal, setShowPdfModal] = useState(false);
 
   const weekDays = useMemo(() => getWeekDays(selectedDate), [selectedDate]);
 
@@ -1940,14 +2211,49 @@ function ShiftsView({ shifts, activeCaregiver, onAssign, onRelease, onAddCustom 
     (s) => s.date === selectedDate && !SHIFT_SLOTS.some((sl) => sl.id === s.slotId)
   );
 
-  const handleCreateCustom = async (e) => {
+  const addHoursToTime = (timeStr: string, hoursToAdd: number) => {
+    const [h, m] = (timeStr || '10:00').split(':').map(Number);
+    const totalMins = (((h || 0) * 60 + (m || 0) + hoursToAdd * 60) % 1440 + 1440) % 1440;
+    const nh = String(Math.floor(totalMins / 60)).padStart(2, '0');
+    const nm = String(totalMins % 60).padStart(2, '0');
+    return `${nh}:${nm}`;
+  };
+
+  const openEditShift = (shift) => {
+    setEditingShift(shift);
+    setCustomLabel(shift.slotLabel || '');
+    const parts = (shift.range || '10:00 - 12:00').split('-').map((p: string) => p.trim());
+    setStartTime(/^\d{2}:\d{2}$/.test(parts[0] || '') ? parts[0] : '10:00');
+    setEndTime(/^\d{2}:\d{2}$/.test(parts[1] || '') ? parts[1] : '12:00');
+    setEditCaregiverName(shift.caregiverName || activeCaregiver.name);
+    setShowCustomModal(true);
+  };
+
+  const handleCreateOrUpdateShift = async (e) => {
     e.preventDefault();
     if (!customLabel.trim()) return;
+    const formattedRange = `${startTime} - ${endTime}`;
+    if (editingShift) {
+      const selectedCg = caregivers.find((c) => c.name === editCaregiverName);
+      const ok = await onUpdate(editingShift.id, {
+        slotLabel: customLabel.trim(),
+        range: formattedRange,
+        caregiverName: editCaregiverName || editingShift.caregiverName,
+        caregiverColor: selectedCg?.color || editingShift.caregiverColor || '#1C8A9E',
+      });
+      if (ok) {
+        setEditingShift(null);
+        setCustomLabel('');
+        setShowCustomModal(false);
+      }
+      return;
+    }
+
     const ok = await onAddCustom({
       date: selectedDate,
       slotId: `custom-${Date.now()}`,
       slotLabel: customLabel.trim(),
-      range: customRange.trim(),
+      range: formattedRange,
       caregiverName: activeCaregiver.name,
       caregiverColor: activeCaregiver.color || '#1C8A9E',
     });
@@ -1959,28 +2265,38 @@ function ShiftsView({ shifts, activeCaregiver, onAssign, onRelease, onAddCustom 
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900">Turnos Familiares</h1>
           <p className="text-xs text-slate-500 mt-0.5">Coordina quién acompaña al paciente</p>
         </div>
-        <div className="flex bg-slate-100 p-1 rounded-2xl">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
-            onClick={() => setViewMode('day')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
-              viewMode === 'day' ? 'bg-white text-[#1C8A9E] shadow-2xs' : 'text-slate-500'
-            }`}
+            type="button"
+            onClick={() => setShowPdfModal(true)}
+            className="px-2.5 py-2 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1 hover:bg-slate-200 active:scale-95 transition"
           >
-            Diario
+            <Download className="w-3.5 h-3.5" />
+            PDF
           </button>
-          <button
-            onClick={() => setViewMode('week')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
-              viewMode === 'week' ? 'bg-white text-[#1C8A9E] shadow-2xs' : 'text-slate-500'
-            }`}
-          >
-            Semanal
-          </button>
+          <div className="flex bg-slate-100 p-1 rounded-2xl">
+            <button
+              onClick={() => setViewMode('day')}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition ${
+                viewMode === 'day' ? 'bg-white text-[#1C8A9E] shadow-2xs' : 'text-slate-500'
+              }`}
+            >
+              Diario
+            </button>
+            <button
+              onClick={() => setViewMode('week')}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition ${
+                viewMode === 'week' ? 'bg-white text-[#1C8A9E] shadow-2xs' : 'text-slate-500'
+              }`}
+            >
+              Semanal
+            </button>
+          </div>
         </div>
       </div>
 
@@ -2046,7 +2362,7 @@ function ShiftsView({ shifts, activeCaregiver, onAssign, onRelease, onAddCustom 
                   </div>
 
                   {assigned ? (
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <span
                         className="px-3 py-1.5 rounded-xl text-xs font-bold text-white"
                         style={{ backgroundColor: assigned.caregiverColor || '#1C8A9E' }}
@@ -2054,6 +2370,15 @@ function ShiftsView({ shifts, activeCaregiver, onAssign, onRelease, onAddCustom 
                         {assigned.caregiverName}
                       </span>
                       <button
+                        type="button"
+                        onClick={() => openEditShift(assigned)}
+                        className="p-2 rounded-xl bg-slate-100 text-slate-500 hover:text-[#1C8A9E]"
+                        title="Editar turno"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => onRelease(assigned.id)}
                         className="p-2 rounded-xl bg-slate-100 text-slate-400 hover:text-rose-500"
                         title="Liberar turno"
@@ -2102,13 +2427,23 @@ function ShiftsView({ shifts, activeCaregiver, onAssign, onRelease, onAddCustom 
                 <p className="text-xs text-slate-500">{cs.range}</p>
                 <AuditBadge createdBy={cs.createdBy} createdAt={cs.createdAt} />
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <span className="px-3 py-1 rounded-xl bg-[#1C8A9E] text-white text-xs font-bold">
                   {cs.caregiverName}
                 </span>
                 <button
+                  type="button"
+                  onClick={() => openEditShift(cs)}
+                  className="p-1.5 text-slate-400 hover:text-[#1C8A9E]"
+                  title="Editar turno"
+                >
+                  <Edit3 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
                   onClick={() => onRelease(cs.id)}
                   className="p-1.5 text-slate-400 hover:text-rose-500"
+                  title="Eliminar turno"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -2160,18 +2495,23 @@ function ShiftsView({ shifts, activeCaregiver, onAssign, onRelease, onAddCustom 
         </div>
       )}
 
-      {/* Modal bloque horario personalizado */}
+      {/* Modal bloque horario personalizado / editar turno */}
       {showCustomModal && (
         <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
           <form
-            onSubmit={handleCreateCustom}
+            onSubmit={handleCreateOrUpdateShift}
             className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-extrabold text-slate-900">Bloque Personalizado</h3>
+              <h3 className="text-lg font-extrabold text-slate-900">
+                {editingShift ? 'Editar Turno' : 'Bloque Personalizado'}
+              </h3>
               <button
                 type="button"
-                onClick={() => setShowCustomModal(false)}
+                onClick={() => {
+                  setEditingShift(null);
+                  setShowCustomModal(false);
+                }}
                 className="p-2 rounded-xl bg-slate-100 text-slate-500"
               >
                 <X className="w-4 h-4" />
@@ -2188,26 +2528,94 @@ function ShiftsView({ shifts, activeCaregiver, onAssign, onRelease, onAddCustom 
                 className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
               />
             </div>
-            <div>
-              <label className="text-xs font-bold text-slate-600 block mb-1">Rango horario</label>
-              <input
-                type="text"
-                required
-                value={customRange}
-                onChange={(e) => setCustomRange(e.target.value)}
-                placeholder="Ej. 10:00 - 12:30"
-                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
-              />
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-slate-600">Horario (Desde / Hasta)</label>
+                <div className="flex gap-1.5">
+                  {[1, 2, 4].map((hrs) => (
+                    <button
+                      key={hrs}
+                      type="button"
+                      onClick={() => setEndTime(addHoursToTime(startTime, hrs))}
+                      className="px-2 py-1 rounded-lg bg-[#E0F2F7] text-[#1C8A9E] text-[11px] font-bold"
+                    >
+                      +{hrs}h
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <span className="text-[11px] text-slate-500 block mb-1">Desde</span>
+                  <input
+                    type="time"
+                    required
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-bold"
+                  />
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-500 block mb-1">Hasta</span>
+                  <input
+                    type="time"
+                    required
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-bold"
+                  />
+                </div>
+              </div>
             </div>
+            {editingShift && caregivers.length > 0 && (
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">Cuidador asignado</label>
+                <select
+                  value={editCaregiverName}
+                  onChange={(e) => setEditCaregiverName(e.target.value)}
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-medium"
+                >
+                  {caregivers.map((cg) => (
+                    <option key={cg.id} value={cg.name}>
+                      {cg.name} ({cg.role || 'Familiar'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <button
               type="submit"
               className="w-full py-3.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-sm"
             >
-              Asignarme este bloque
+              {editingShift ? 'Guardar Cambios' : 'Asignarme este bloque'}
             </button>
           </form>
         </div>
       )}
+
+      <PdfReportModal
+        open={showPdfModal}
+        onClose={() => setShowPdfModal(false)}
+        title="Turnos de Cuidado Familiar"
+        records={shifts}
+        onGenerate={(matched, label, start, end) => {
+          downloadSectionPdf({
+            title: 'Reporte de Turnos de Cuidado Familiar',
+            patientName,
+            periodLabel: label,
+            summaryLines: [`Total de turnos asignados: ${matched.length}`],
+            columns: ['Fecha', 'Bloque / Turno', 'Horario', 'Cuidador', 'Registrado por'],
+            rows: matched.map((s) => [
+              s.date || '',
+              s.slotLabel || '',
+              s.range || '',
+              s.caregiverName || '',
+              s.createdBy || 'Familiar',
+            ]),
+            filename: `reporte-turnos-${start}-a-${end}.pdf`,
+          });
+        }}
+      />
     </div>
   );
 }
@@ -2338,16 +2746,23 @@ function MoreMenuView({
 // ============================================================================
 function ExamsView({
   exams,
+  patientName,
   onBack,
   onAdd,
+  onUpdate,
   onToggleStatus,
   onAttachFile,
   onViewFile,
   onDelete,
-}) {
+}: any) {
   const [newExamName, setNewExamName] = useState('');
   const [newExamNotes, setNewExamNotes] = useState('');
   const [filter, setFilter] = useState('all'); // all | pendiente | realizado
+  const [editingExam, setEditingExam] = useState<any>(null);
+  const [editName, setEditName] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [editStatus, setEditStatus] = useState('pendiente');
+  const [showPdfModal, setShowPdfModal] = useState(false);
 
   const handleAdd = async (e) => {
     e.preventDefault();
@@ -2356,6 +2771,7 @@ function ExamsView({
       name: newExamName.trim(),
       notes: newExamNotes.trim(),
       status: 'pendiente',
+      date: getTodayStr(),
       attachment: null,
     });
     if (ok) {
@@ -2364,21 +2780,49 @@ function ExamsView({
     }
   };
 
+  const openEditExam = (exam) => {
+    setEditingExam(exam);
+    setEditName(exam.name || '');
+    setEditNotes(exam.notes || '');
+    setEditStatus(exam.status || 'pendiente');
+  };
+
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    if (!editingExam || !editName.trim()) return;
+    const ok = await onUpdate(editingExam.id, {
+      name: editName.trim(),
+      notes: editNotes.trim(),
+      status: editStatus,
+    });
+    if (ok) setEditingExam(null);
+  };
+
   const filtered = exams.filter((e) => (filter === 'all' ? true : e.status === filter));
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-3">
-        <button
-          onClick={onBack}
-          className="p-2.5 rounded-2xl bg-slate-100 text-slate-600 active:scale-95"
-        >
-          <ChevronLeft className="w-5 h-5" />
-        </button>
-        <div>
-          <h1 className="text-xl font-extrabold text-slate-900">Exámenes Médicos</h1>
-          <p className="text-xs text-slate-500">Pendientes, realizados y archivo de resultados</p>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={onBack}
+            className="p-2.5 rounded-2xl bg-slate-100 text-slate-600 active:scale-95"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <div>
+            <h1 className="text-xl font-extrabold text-slate-900">Exámenes Médicos</h1>
+            <p className="text-xs text-slate-500">Pendientes, realizados y archivo de resultados</p>
+          </div>
         </div>
+        <button
+          type="button"
+          onClick={() => setShowPdfModal(true)}
+          className="px-3 py-2 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1.5 hover:bg-slate-200 active:scale-95 transition shrink-0"
+        >
+          <Download className="w-3.5 h-3.5" />
+          PDF
+        </button>
       </div>
 
       {/* Formulario rápido para agregar examen */}
@@ -2511,18 +2955,115 @@ function ExamsView({
                       />
                     </label>
                   </div>
-                  <button
-                    onClick={() => onDelete(exam.id)}
-                    className="p-1.5 text-slate-300 hover:text-rose-500"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => openEditExam(exam)}
+                      className="p-1.5 text-slate-300 hover:text-[#1C8A9E]"
+                      title="Editar examen"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDelete(exam.id)}
+                      className="p-1.5 text-slate-300 hover:text-rose-500"
+                      title="Eliminar examen"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             );
           })}
         </div>
       )}
+
+      {editingExam && (
+        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+          <form
+            onSubmit={handleSaveEdit}
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-slate-900">Editar Examen</h3>
+              <button
+                type="button"
+                onClick={() => setEditingExam(null)}
+                className="p-2 rounded-xl bg-slate-100 text-slate-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">Nombre del examen *</label>
+              <input
+                type="text"
+                required
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">Notas</label>
+              <input
+                type="text"
+                value={editNotes}
+                onChange={(e) => setEditNotes(e.target.value)}
+                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">Estado</label>
+              <select
+                value={editStatus}
+                onChange={(e) => setEditStatus(e.target.value)}
+                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-medium"
+              >
+                <option value="pendiente">Pendiente</option>
+                <option value="realizado">Realizado</option>
+              </select>
+            </div>
+            <button
+              type="submit"
+              className="w-full py-3.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-sm"
+            >
+              Guardar Cambios
+            </button>
+          </form>
+        </div>
+      )}
+
+      <PdfReportModal
+        open={showPdfModal}
+        onClose={() => setShowPdfModal(false)}
+        title="Exámenes Médicos"
+        records={exams}
+        onGenerate={(matched, label, start, end) => {
+          const doneCount = matched.filter((e) => e.status === 'realizado').length;
+          const pendingCount = matched.length - doneCount;
+          downloadSectionPdf({
+            title: 'Reporte de Exámenes Médicos',
+            patientName,
+            periodLabel: label,
+            summaryLines: [
+              `Total: ${matched.length}   |   Realizados: ${doneCount}   |   Pendientes: ${pendingCount}`,
+            ],
+            columns: ['Fecha', 'Examen', 'Estado', 'Notas', 'Adjunto', 'Registrado por'],
+            rows: matched.map((e) => [
+              (e.date || e.createdAt || '').slice(0, 10),
+              e.name || '',
+              e.status === 'realizado' ? 'Realizado' : 'Pendiente',
+              e.notes || '—',
+              e.attachment ? 'Sí' : 'No',
+              e.createdBy || 'Familiar',
+            ]),
+            filename: `reporte-examenes-${start}-a-${end}.pdf`,
+          });
+        }}
+      />
     </div>
   );
 }
@@ -2702,13 +3243,15 @@ function HistoryView({ patient, onBack, onSave }) {
 // ============================================================================
 // 13. MÓDULO F: FACTURAS Y CONTROL DE GASTOS
 // ============================================================================
-function InvoicesView({ invoices, onBack, onAdd, onViewFile, onDelete }) {
+function InvoicesView({ invoices, patientName, onBack, onAdd, onUpdate, onViewFile, onDelete }: any) {
   const [showModal, setShowModal] = useState(false);
+  const [editingInvoice, setEditingInvoice] = useState<any>(null);
+  const [showPdfModal, setShowPdfModal] = useState(false);
   const [concept, setConcept] = useState('');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(getTodayStr());
   const [category, setCategory] = useState('Medicamentos');
-  const [selectedFile, setSelectedFile] = useState(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
   const currentMonthPrefix = getTodayStr().slice(0, 7); // YYYY-MM
@@ -2724,17 +3267,58 @@ function InvoicesView({ invoices, onBack, onAdd, onViewFile, onDelete }) {
     [invoices]
   );
 
+  const openAddModal = () => {
+    setEditingInvoice(null);
+    setConcept('');
+    setAmount('');
+    setDate(getTodayStr());
+    setCategory('Medicamentos');
+    setSelectedFile(null);
+    setShowModal(true);
+  };
+
+  const openEditModal = (inv) => {
+    setEditingInvoice(inv);
+    setConcept(inv.concept || '');
+    setAmount(String(inv.amount || ''));
+    setDate(inv.date || getTodayStr());
+    setCategory(inv.category || 'Medicamentos');
+    setSelectedFile(null);
+    setShowModal(true);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     const numeric = Number(amount);
     if (!concept.trim() || !numeric || numeric <= 0) return;
     setSaving(true);
-    const ok = await onAdd(
-      { concept: concept.trim(), amount: numeric, date, category },
-      selectedFile
-    );
+    let ok = false;
+    if (editingInvoice) {
+      let attachment = editingInvoice.attachment || null;
+      if (selectedFile) {
+        try {
+          attachment = await processUploadedFile(selectedFile);
+        } catch {
+          setSaving(false);
+          return;
+        }
+      }
+      ok = await onUpdate(editingInvoice.id, {
+        concept: concept.trim(),
+        amount: numeric,
+        date,
+        category,
+        attachment,
+      });
+    } else {
+      ok = await onAdd(
+        { concept: concept.trim(), amount: numeric, date, category },
+        selectedFile
+      );
+    }
     setSaving(false);
     if (ok) {
+      setEditingInvoice(null);
       setConcept('');
       setAmount('');
       setSelectedFile(null);
@@ -2744,7 +3328,7 @@ function InvoicesView({ invoices, onBack, onAdd, onViewFile, onDelete }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <button onClick={onBack} className="p-2.5 rounded-2xl bg-slate-100 text-slate-600">
             <ChevronLeft className="w-5 h-5" />
@@ -2754,15 +3338,23 @@ function InvoicesView({ invoices, onBack, onAdd, onViewFile, onDelete }) {
             <p className="text-xs text-slate-500">Control financiero del tratamiento</p>
           </div>
         </div>
-        <button
-          onClick={() => {
-            setDate(getTodayStr());
-            setShowModal(true);
-          }}
-          className="px-3.5 py-2.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-xs flex items-center gap-1"
-        >
-          <Plus className="w-4 h-4" /> Gasto
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowPdfModal(true)}
+            className="px-3 py-2.5 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1 hover:bg-slate-200 active:scale-95 transition"
+          >
+            <Download className="w-3.5 h-3.5" />
+            PDF
+          </button>
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="px-3.5 py-2.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-xs flex items-center gap-1"
+          >
+            <Plus className="w-4 h-4" /> Gasto
+          </button>
+        </div>
       </div>
 
       {/* Acumulados */}
@@ -2821,6 +3413,7 @@ function InvoicesView({ invoices, onBack, onAdd, onViewFile, onDelete }) {
                     <div className="flex items-center justify-end gap-1 mt-2">
                       {inv.attachment && (
                         <button
+                          type="button"
                           onClick={() => onViewFile(inv.attachment)}
                           className="p-1.5 rounded-xl bg-[#E0F2F7] text-[#1C8A9E]"
                           title="Ver comprobante"
@@ -2829,8 +3422,18 @@ function InvoicesView({ invoices, onBack, onAdd, onViewFile, onDelete }) {
                         </button>
                       )}
                       <button
+                        type="button"
+                        onClick={() => openEditModal(inv)}
+                        className="p-1.5 text-slate-300 hover:text-[#1C8A9E]"
+                        title="Editar factura"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => onDelete(inv.id)}
                         className="p-1.5 text-slate-300 hover:text-rose-500"
+                        title="Eliminar factura"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -2851,7 +3454,9 @@ function InvoicesView({ invoices, onBack, onAdd, onViewFile, onDelete }) {
             className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-extrabold text-slate-900">Registrar Factura / Gasto</h3>
+              <h3 className="text-lg font-extrabold text-slate-900">
+                {editingInvoice ? 'Editar Factura / Gasto' : 'Registrar Factura / Gasto'}
+              </h3>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
@@ -2939,11 +3544,39 @@ function InvoicesView({ invoices, onBack, onAdd, onViewFile, onDelete }) {
               disabled={saving}
               className="w-full py-3.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-sm disabled:opacity-60"
             >
-              {saving ? 'Guardando...' : 'Guardar Gasto'}
+              {saving ? 'Guardando...' : editingInvoice ? 'Guardar Cambios' : 'Guardar Gasto'}
             </button>
           </form>
         </div>
       )}
+
+      <PdfReportModal
+        open={showPdfModal}
+        onClose={() => setShowPdfModal(false)}
+        title="Facturas y Gastos"
+        records={invoices}
+        onGenerate={(matched, label, start, end) => {
+          const periodTotal = matched.reduce((acc, i) => acc + (Number(i.amount) || 0), 0);
+          downloadSectionPdf({
+            title: 'Reporte de Facturas y Gastos',
+            patientName,
+            periodLabel: label,
+            summaryLines: [
+              `Comprobantes: ${matched.length}   |   Total del período: $${periodTotal.toFixed(2)}`,
+            ],
+            columns: ['Fecha', 'Categoría', 'Concepto', 'Monto ($)', 'Comprobante', 'Registrado por'],
+            rows: matched.map((i) => [
+              i.date || '',
+              i.category || '',
+              i.concept || '',
+              `$${Number(i.amount || 0).toFixed(2)}`,
+              i.attachment ? 'Sí' : 'No',
+              i.createdBy || 'Familiar',
+            ]),
+            filename: `reporte-facturas-${start}-a-${end}.pdf`,
+          });
+        }}
+      />
     </div>
   );
 }
