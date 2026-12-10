@@ -828,13 +828,82 @@ export default function App() {
     return { intake, output, balance: intake - output, count: todays.length };
   }, [liquids, todayStr]);
 
-  const currentShiftInfo = useMemo(() => {
-    const hour = new Date().getHours();
-    const slotId = hour >= 7 && hour < 14 ? 'manana' : hour >= 14 && hour < 21 ? 'tarde' : 'noche';
-    const slotMeta = SHIFT_SLOTS.find((s) => s.id === slotId);
-    const assigned = shifts.find((s) => s.date === todayStr && s.slotId === slotId);
-    return { slotMeta, assigned };
-  }, [shifts, todayStr]);
+  const { currentShiftInfo, nextShiftInfo } = useMemo(() => {
+    const now = new Date(nowTick);
+    const hour = now.getHours();
+
+    const toDateStr = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+    const yesterday = new Date(now);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const yesterdayStr = toDateStr(yesterday);
+
+    const tomorrow = new Date(now);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const tomorrowStr = toDateStr(tomorrow);
+
+    let currSlotId = 'manana';
+    let currDateStr = todayStr;
+    let startedYesterday = false;
+
+    let nextSlotId = 'tarde';
+    let nextDateStr = todayStr;
+    let nextDayLabel = 'Hoy';
+
+    if (hour < 7) {
+      // Entre 12:00 AM y 6:59 AM sigue corriendo el turno Noche que comenz� ayer a las 9:00 PM
+      currSlotId = 'noche';
+      currDateStr = yesterdayStr;
+      startedYesterday = true;
+
+      nextSlotId = 'manana';
+      nextDateStr = todayStr;
+      nextDayLabel = 'Hoy';
+    } else if (hour < 14) {
+      currSlotId = 'manana';
+      currDateStr = todayStr;
+
+      nextSlotId = 'tarde';
+      nextDateStr = todayStr;
+      nextDayLabel = 'Hoy';
+    } else if (hour < 21) {
+      currSlotId = 'tarde';
+      currDateStr = todayStr;
+
+      nextSlotId = 'noche';
+      nextDateStr = todayStr;
+      nextDayLabel = 'Hoy';
+    } else {
+      currSlotId = 'noche';
+      currDateStr = todayStr;
+
+      nextSlotId = 'manana';
+      nextDateStr = tomorrowStr;
+      nextDayLabel = 'Ma�ana';
+    }
+
+    const currMeta = SHIFT_SLOTS.find((s) => s.id === currSlotId);
+    const currAssigned = shifts.find((s) => s.date === currDateStr && s.slotId === currSlotId);
+
+    const nextMeta = SHIFT_SLOTS.find((s) => s.id === nextSlotId);
+    const nextAssigned = shifts.find((s) => s.date === nextDateStr && s.slotId === nextSlotId);
+
+    return {
+      currentShiftInfo: {
+        slotMeta: currMeta,
+        assigned: currAssigned,
+        shiftDate: currDateStr,
+        startedYesterday,
+      },
+      nextShiftInfo: {
+        slotMeta: nextMeta,
+        assigned: nextAssigned,
+        shiftDate: nextDateStr,
+        dayLabel: nextDayLabel,
+      },
+    };
+  }, [shifts, todayStr, nowTick]);
 
   const pendingExamsCount = useMemo(
     () => exams.filter((e) => e.status !== 'realizado').length,
@@ -1004,7 +1073,7 @@ export default function App() {
   }
 
   // Determinar si estamos en una sub-pantalla del menú "Más"
-  const isSubScreen = ['exams', 'history', 'invoices', 'settings'].includes(activeTab);
+  const isSubScreen = ['exams', 'history', 'invoices'].includes(activeTab);
 
   return (
     <div className="min-h-screen bg-[#EEF2F6] flex justify-center font-sans text-slate-900">
@@ -1032,6 +1101,7 @@ export default function App() {
               patient={patient}
               todayFluidStats={todayFluidStats}
               currentShiftInfo={currentShiftInfo}
+              nextShiftInfo={nextShiftInfo}
               medications={medications}
               upcomingMedAlerts={upcomingMedAlerts}
               onQuickTakeMed={(item) =>
@@ -1155,6 +1225,28 @@ export default function App() {
               pendingExamsCount={pendingExamsCount}
               invoices={invoices}
               caregivers={caregivers}
+              dataCounts={{
+                liquids: liquids.length,
+                medications: medications.length,
+                exams: exams.length,
+                shifts: shifts.length,
+                invoices: invoices.length,
+              }}
+              medSchedules={medSchedules}
+              onAddSchedule={(data) =>
+                addRecord('med_schedules', data, 'Medicamento programado en la agenda')
+              }
+              onUpdateSchedule={(id, data) =>
+                updateRecord('med_schedules', id, data, 'Horario de medicamento actualizado')
+              }
+              onDeleteSchedule={(id) =>
+                setConfirmModal({
+                  title: 'Eliminar medicamento programado',
+                  message: 'Se quitará este medicamento y sus horarios de la agenda diaria.',
+                  onConfirm: () => deleteRecord('med_schedules', id, 'Medicamento programado eliminado'),
+                })
+              }
+              onResetAll={resetAllData}
               onAddCaregiver={handleAddCaregiver}
               onUpdateCaregiver={handleUpdateCaregiver}
               onDeleteCaregiver={handleDeleteCaregiver}
@@ -1249,41 +1341,6 @@ export default function App() {
                   onConfirm: () => deleteRecord('invoices', id, 'Factura eliminada'),
                 })
               }
-            />
-          )}
-
-          {activeTab === 'settings' && (
-            <SettingsView
-              activeCaregiver={activeCaregiver}
-              caregivers={caregivers}
-              onAddCaregiver={handleAddCaregiver}
-              onUpdateCaregiver={handleUpdateCaregiver}
-              onDeleteCaregiver={handleDeleteCaregiver}
-              onSwitchUser={() => setActiveCaregiver(null)}
-              onNavigate={navigateToTab}
-              dataCounts={{
-                liquids: liquids.length,
-                medications: medications.length,
-                exams: exams.length,
-                shifts: shifts.length,
-                invoices: invoices.length,
-              }}
-              medSchedules={medSchedules}
-              onAddSchedule={(data) =>
-                addRecord('med_schedules', data, 'Medicamento programado en la agenda')
-              }
-              onUpdateSchedule={(id, data) =>
-                updateRecord('med_schedules', id, data, 'Horario de medicamento actualizado')
-              }
-              onDeleteSchedule={(id) =>
-                setConfirmModal({
-                  title: 'Eliminar medicamento programado',
-                  message: 'Se quitará este medicamento y sus horarios de la agenda diaria.',
-                  onConfirm: () => deleteRecord('med_schedules', id, 'Medicamento programado eliminado'),
-                })
-              }
-              onResetAll={resetAllData}
-              onBack={() => navigateToTab('more')}
             />
           )}
           </div>
@@ -1476,6 +1533,7 @@ function HomeView({
   patient,
   todayFluidStats,
   currentShiftInfo,
+  nextShiftInfo,
   medications,
   upcomingMedAlerts = [],
   onQuickTakeMed,
@@ -1751,18 +1809,30 @@ function HomeView({
           onClick={() => onNavigate('shifts')}
           className="rounded-3xl bg-[#4FB1C4] p-4 text-white flex items-center gap-4 shadow-sm cursor-pointer active:scale-[0.99] transition"
         >
-          <div className="w-16 h-16 rounded-2xl bg-[#2C8B9B] flex flex-col items-center justify-center shrink-0">
-            <span className="text-xl font-extrabold leading-none">
-              {new Date().getDate()}
-            </span>
-            <span className="text-[11px] font-medium uppercase mt-1 opacity-90">
-              {new Date().toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '')}
-            </span>
-          </div>
+          {(() => {
+            const shiftDt = new Date(`${currentShiftInfo.shiftDate || getTodayStr()}T12:00:00`);
+            return (
+              <div className="w-16 h-16 rounded-2xl bg-[#2C8B9B] flex flex-col items-center justify-center shrink-0">
+                <span className="text-xl font-extrabold leading-none">
+                  {shiftDt.getDate()}
+                </span>
+                <span className="text-[11px] font-medium uppercase mt-1 opacity-90">
+                  {shiftDt.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '')}
+                </span>
+              </div>
+            );
+          })()}
           <div className="min-w-0 flex-1">
-            <p className="text-xs text-white/85 font-medium">
-              {currentShiftInfo.slotMeta?.label} • {currentShiftInfo.slotMeta?.range}
-            </p>
+            <div className="flex items-center gap-2 flex-wrap">
+              <p className="text-xs text-white/90 font-medium">
+                {currentShiftInfo.slotMeta?.label} • {currentShiftInfo.slotMeta?.range}
+              </p>
+              {currentShiftInfo.startedYesterday && (
+                <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-extrabold text-white">
+                  Iniciado ayer
+                </span>
+              )}
+            </div>
             <p className="text-lg font-bold truncate mt-0.5">
               {currentShiftInfo.assigned
                 ? currentShiftInfo.assigned.caregiverName
@@ -1776,6 +1846,36 @@ function HomeView({
           </div>
           <ChevronRight className="w-5 h-5 text-white/80 shrink-0" />
         </div>
+
+        {/* Próximo Turno */}
+        {nextShiftInfo && (
+          <div
+            onClick={() => onNavigate('shifts')}
+            className="cuida-card mt-3 p-3.5 flex items-center justify-between gap-3 cursor-pointer active:scale-[0.99] transition"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-2xl bg-[#FDF2DC] text-amber-700 flex items-center justify-center shrink-0">
+                <Clock className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[10px] font-extrabold uppercase tracking-wide text-[#1C8A9E]">
+                  Próximo turno • {nextShiftInfo.dayLabel}
+                </span>
+                <p className="text-sm font-extrabold text-slate-900 truncate">
+                  {nextShiftInfo.assigned
+                    ? nextShiftInfo.assigned.caregiverName
+                    : 'Sin asignar todavía'}
+                </p>
+                <p className="text-[11px] text-slate-500 truncate">
+                  {nextShiftInfo.slotMeta?.label} • {nextShiftInfo.slotMeta?.range}
+                </p>
+              </div>
+            </div>
+            <span className="cuida-btn-pill px-3 py-1.5 rounded-full text-[11px] font-bold shrink-0">
+              {nextShiftInfo.assigned ? 'Ver' : 'Tomar'}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Últimos Reportes / Resumen rápido */}
@@ -2450,6 +2550,7 @@ function MedicationsView({
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showPdfModal, setShowPdfModal] = useState(false);
+  const [showScheduledListModal, setShowScheduledListModal] = useState(false);
   const [name, setName] = useState('');
   const [dose, setDose] = useState('');
   const [date, setDate] = useState(getTodayStr());
@@ -2797,61 +2898,121 @@ function MedicationsView({
         </div>
       )}
 
-      {/* Medicamentos programados (editar / eliminar pautas) */}
-      {medSchedules.length > 0 && (
-        <div className="space-y-2.5">
-          <p className="text-xs font-extrabold text-slate-500 uppercase tracking-wide">
-            Medicamentos Programados
-          </p>
-          <div className="space-y-2">
-            {medSchedules.map((sch: any) => (
-              <div
-                key={sch.id}
-                className="cuida-card p-4 space-y-2.5"
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-extrabold text-slate-900 break-words">
-                    {sch.name} <span className="text-[#1C8A9E]">• {sch.dose}</span>
-                  </p>
-                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                    <span className="text-[11px] font-semibold text-slate-500 mr-1">
-                      {sch.dosesPerDay || sch.times?.length || 1}x/día:
-                    </span>
-                    {(sch.times || []).map((t: string, i: number) => (
-                      <span
-                        key={i}
-                        className="px-2.5 py-0.5 rounded-full bg-[#E0F2F7] text-[#1C8A9E] text-[10px] font-extrabold"
-                      >
-                        {formatTime12h(t)}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div className="cuida-card-divider pt-2 flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-slate-400 font-medium truncate">
-                    {sch.notes || 'Pauta diaria activa'}
-                  </span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEditScheduleModal(sch)}
-                      className="p-2 rounded-xl text-slate-400 hover:text-[#1C8A9E] hover:bg-white/80 transition"
-                      title="Editar horario"
-                    >
-                      <Edit3 className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteSchedule(sch.id)}
-                      className="p-2 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50 transition"
-                      title="Eliminar medicamento programado"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
+      {/* Botón para abrir modal de Medicamentos Programados */}
+      <button
+        type="button"
+        onClick={() => setShowScheduledListModal(true)}
+        className="cuida-btn-pill w-full py-3 px-4 rounded-full flex items-center justify-between gap-2 active:scale-[0.99] transition"
+      >
+        <span className="flex items-center gap-2.5 text-xs font-extrabold text-slate-800">
+          <span className="w-7 h-7 rounded-full bg-[#E0F2F7] text-[#1C8A9E] flex items-center justify-center shrink-0">
+            <Pill className="w-3.5 h-3.5" />
+          </span>
+          Medicamentos programados
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="px-2.5 py-0.5 rounded-full bg-[#E0F2F7] text-[#1C8A9E] text-[11px] font-extrabold">
+            {medSchedules.length}
+          </span>
+          <ChevronRight className="w-4 h-4 text-slate-400" />
+        </span>
+      </button>
+
+      {/* Modal con la lista de Medicamentos Programados */}
+      {showScheduledListModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
+          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[88vh] overflow-y-auto modal-sheet-enter">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-lg font-extrabold text-slate-900">Medicamentos Programados</h3>
+                <p className="text-xs text-slate-500">
+                  {medSchedules.length} pauta(s) activa(s) en la agenda diaria
+                </p>
               </div>
-            ))}
+              <button
+                type="button"
+                onClick={() => setShowScheduledListModal(false)}
+                className="p-2 rounded-xl bg-slate-100 text-slate-500 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {medSchedules.length === 0 ? (
+              <div className="rounded-3xl bg-slate-50 border border-dashed border-slate-200 p-6 text-center space-y-2">
+                <Pill className="w-8 h-8 text-slate-300 mx-auto" />
+                <p className="text-sm font-bold text-slate-600">Sin medicamentos programados</p>
+                <p className="text-xs text-slate-400">
+                  Programa un horario para recibir alertas y verlo en la Agenda de Hoy.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {medSchedules.map((sch: any) => (
+                  <div
+                    key={sch.id}
+                    className="cuida-card p-4 space-y-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-slate-900 break-words">
+                        {sch.name} <span className="text-[#1C8A9E]">• {sch.dose}</span>
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                        <span className="text-[11px] font-semibold text-slate-500 mr-1">
+                          {sch.dosesPerDay || sch.times?.length || 1}x/día:
+                        </span>
+                        {(sch.times || []).map((t: string, i: number) => (
+                          <span
+                            key={i}
+                            className="px-2.5 py-0.5 rounded-full bg-[#E0F2F7] text-[#1C8A9E] text-[10px] font-extrabold"
+                          >
+                            {formatTime12h(t)}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="cuida-card-divider pt-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-400 font-medium truncate">
+                        {sch.notes || 'Pauta diaria activa'}
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowScheduledListModal(false);
+                            openEditScheduleModal(sch);
+                          }}
+                          className="p-2 rounded-xl text-slate-400 hover:text-[#1C8A9E] hover:bg-white/80 transition"
+                          title="Editar horario"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteSchedule(sch.id)}
+                          className="p-2 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50 transition"
+                          title="Eliminar medicamento programado"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowScheduledListModal(false);
+                openScheduleModal();
+              }}
+              className="cuida-btn-gradient w-full py-3 rounded-full text-xs font-extrabold flex items-center justify-center gap-1.5 active:scale-95 transition"
+            >
+              <Plus className="w-4 h-4" />
+              Programar nuevo medicamento
+            </button>
           </div>
         </div>
       )}
@@ -3674,110 +3835,288 @@ function ShiftsView({
 }
 
 // ============================================================================
-// 10. MENÚ SECUNDARIO ("MÁS")
+// 10. MENÚ SECUNDARIO UNIFICADO ("MÁS" + CONFIGURACIÓN)
 // ============================================================================
 function MoreMenuView({
   activeCaregiver,
   pendingExamsCount,
   invoices,
-  caregivers,
+  caregivers = [],
+  dataCounts = { liquids: 0, medications: 0, exams: 0, shifts: 0, invoices: 0 },
+  medSchedules = [],
+  onAddSchedule,
+  onUpdateSchedule,
+  onDeleteSchedule,
+  onResetAll,
   onAddCaregiver,
   onUpdateCaregiver,
   onDeleteCaregiver,
   onNavigate,
   onSwitchUser,
-}) {
+}: any) {
   const totalSpent = invoices.reduce((acc, inv) => acc + (Number(inv.amount) || 0), 0);
+  const [step, setStep] = useState(0); // 0: inicial | 1: segunda advertencia | 2: confirmación escrita
+  const [acceptedRisk, setAcceptedRisk] = useState(false);
+  const [confirmWord, setConfirmWord] = useState('');
+  const [resetting, setResetting] = useState(false);
+  const caregiversSectionRef = useRef<HTMLDivElement | null>(null);
+  const schedulesSectionRef = useRef<HTMLDivElement | null>(null);
+  const countsSectionRef = useRef<HTMLDivElement | null>(null);
 
-  const items = [
-    {
-      id: 'shifts',
-      title: 'Turnos Familiares',
-      subtitle: 'Organiza quién acompaña al paciente',
-      icon: Calendar,
-      bg: '#FDF2DC',
-      color: '#D97706',
-    },
-    {
-      id: 'exams',
-      title: 'Exámenes Médicos',
-      subtitle:
-        pendingExamsCount > 0
-          ? `${pendingExamsCount} pendiente(s) • Fotos y PDFs`
-          : 'Lista de control y resultados',
-      icon: ClipboardList,
-      bg: '#E0F2F7',
-      color: '#1C8A9E',
-    },
-    {
-      id: 'history',
-      title: 'Historia del Paciente',
-      subtitle: 'Ficha médica, alergias y emergencias',
-      icon: Stethoscope,
-      bg: '#F5E1E1',
-      color: '#BE123C',
-    },
-    {
-      id: 'invoices',
-      title: 'Facturas y Gastos',
-      subtitle: `Acumulado histórico: $${totalSpent.toFixed(2)}`,
-      icon: Receipt,
-      bg: '#E1F7E3',
-      color: '#15803D',
-    },
-    {
-      id: 'settings',
-      title: 'Configuración',
-      subtitle: 'Restablecer datos en 0 y ajustes del sistema',
-      icon: Settings,
-      bg: '#EFE4F7',
-      color: '#7C3AED',
-    },
-  ];
+  // Programar medicamentos desde Más
+  const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
+  const [schName, setSchName] = useState('');
+  const [schDose, setSchDose] = useState('');
+  const [schDosesPerDay, setSchDosesPerDay] = useState(2);
+  const [schTimes, setSchTimes] = useState<string[]>(['08:00', '20:00']);
+  const [schNotes, setSchNotes] = useState('');
+
+  const getDefaultTimes = (count: number): string[] => {
+    const presets: Record<number, string[]> = {
+      1: ['08:00'],
+      2: ['08:00', '20:00'],
+      3: ['08:00', '14:00', '20:00'],
+      4: ['06:00', '12:00', '18:00', '23:00'],
+      5: ['06:00', '10:00', '14:00', '18:00', '22:00'],
+      6: ['00:00', '04:00', '08:00', '12:00', '16:00', '20:00'],
+    };
+    return (
+      presets[count] ||
+      Array.from({ length: count }, (_, i) => `${String((8 + i * 3) % 24).padStart(2, '0')}:00`)
+    );
+  };
+
+  const handleDosesCountChange = (count: number) => {
+    setSchDosesPerDay(count);
+    setSchTimes((prev) => {
+      const defaults = getDefaultTimes(count);
+      return defaults.map((def, idx) => prev[idx] || def);
+    });
+  };
+
+  const openScheduleModal = () => {
+    setEditingScheduleId(null);
+    setSchName('');
+    setSchDose('');
+    setSchDosesPerDay(2);
+    setSchTimes(['08:00', '20:00']);
+    setSchNotes('');
+    setShowScheduleModal(true);
+  };
+
+  const openEditScheduleModal = (sch: any) => {
+    const times = Array.isArray(sch.times) && sch.times.length > 0 ? sch.times : ['08:00'];
+    setEditingScheduleId(sch.id);
+    setSchName(sch.name || '');
+    setSchDose(sch.dose || '');
+    setSchDosesPerDay(times.length);
+    setSchTimes(times);
+    setSchNotes(sch.notes || '');
+    setShowScheduleModal(true);
+  };
+
+  const handleSaveSchedule = async (e: any) => {
+    e.preventDefault();
+    if (!schName.trim() || !schDose.trim()) return;
+    const cleanTimes = [...schTimes].filter(Boolean).sort();
+    const payload = {
+      name: schName.trim(),
+      dose: schDose.trim(),
+      dosesPerDay: cleanTimes.length,
+      times: cleanTimes,
+      notes: schNotes.trim(),
+    };
+    const ok = editingScheduleId
+      ? await onUpdateSchedule(editingScheduleId, payload)
+      : await onAddSchedule(payload);
+    if (ok) {
+      setShowScheduleModal(false);
+      setEditingScheduleId(null);
+    }
+  };
+
+  const totalRecords =
+    dataCounts.liquids +
+    dataCounts.medications +
+    dataCounts.exams +
+    dataCounts.shifts +
+    dataCounts.invoices;
+
+  const cancelReset = () => {
+    setStep(0);
+    setAcceptedRisk(false);
+    setConfirmWord('');
+  };
+
+  const handleFinalReset = async () => {
+    if (!acceptedRisk || confirmWord.trim().toUpperCase() !== 'BORRAR') return;
+    setResetting(true);
+    const ok = await onResetAll();
+    setResetting(false);
+    if (ok) cancelReset();
+  };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-extrabold text-slate-900">Más Opciones</h1>
         <p className="text-xs text-slate-500 mt-0.5">
-          Sesión activa: <strong className="text-[#1C8A9E]">{activeCaregiver.name}</strong>
+          Módulos, cuidadores, medicamentos programados y sistema
         </p>
       </div>
 
-      <div className="space-y-3">
-        {items.map((item) => {
-          const Icon = item.icon;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onNavigate(item.id)}
-              className="w-full p-4 rounded-3xl bg-white border border-slate-100 shadow-2xs flex items-center gap-4 text-left active:scale-[0.99] transition"
+      {/* Tarjeta unificada estilo perfil con todos los accesos */}
+      <div className="cuida-card p-3 space-y-1.5">
+        {/* Cabecera del cuidador activo */}
+        <div className="rounded-2xl border border-slate-200/70 bg-white/90 p-3.5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-base font-extrabold text-slate-900 truncate">
+              {activeCaregiver?.name || 'Cuidador'}
+            </p>
+            <p className="text-xs text-slate-400 font-medium truncate">
+              {activeCaregiver?.role || 'Familiar'} • Sesión activa
+            </p>
+          </div>
+          <div className="p-0.5 rounded-full bg-gradient-to-tr from-amber-400 via-pink-500 to-indigo-500 shrink-0 shadow-xs">
+            <div
+              className="w-11 h-11 rounded-full flex items-center justify-center text-white font-extrabold text-sm border-2 border-white"
+              style={{ backgroundColor: activeCaregiver?.color || '#1C8A9E' }}
             >
-              <div
-                className="w-13 h-13 rounded-2xl flex items-center justify-center shrink-0"
-                style={{ backgroundColor: item.bg }}
-              >
-                <Icon className="w-6 h-6" style={{ color: item.color }} />
-              </div>
-              <div className="flex-1 min-w-0">
-                <h3 className="text-base font-bold text-slate-900">{item.title}</h3>
-                <p className="text-xs text-slate-500 truncate mt-0.5">{item.subtitle}</p>
-              </div>
-              <ChevronRight className="w-5 h-5 text-slate-300" />
-            </button>
-          );
-        })}
+              {(activeCaregiver?.name || 'C').slice(0, 1).toUpperCase()}
+            </div>
+          </div>
+        </div>
+
+        {/* Todos los módulos y ajustes en un solo lugar */}
+        <div className="space-y-0.5 pt-1">
+          <button
+            type="button"
+            onClick={() => onNavigate('shifts')}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-slate-100/80 hover:bg-slate-100 text-left transition"
+          >
+            <span className="flex items-center gap-3 text-sm font-bold text-slate-900">
+              <Calendar className="w-4 h-4 text-amber-600" />
+              Turnos Familiares
+            </span>
+            <ChevronRight className="w-4 h-4 text-slate-400" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('exams')}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl hover:bg-slate-100/70 text-left transition"
+          >
+            <span className="flex items-center gap-3 text-sm font-semibold text-slate-800">
+              <ClipboardList className="w-4 h-4 text-[#1C8A9E]" />
+              Exámenes Médicos
+            </span>
+            {pendingExamsCount > 0 ? (
+              <span className="px-2.5 py-0.5 rounded-full bg-[#FDF2DC] text-amber-800 text-[11px] font-extrabold">
+                {pendingExamsCount} pend.
+              </span>
+            ) : (
+              <ChevronRight className="w-4 h-4 text-slate-400" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('history')}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl hover:bg-slate-100/70 text-left transition"
+          >
+            <span className="flex items-center gap-3 text-sm font-semibold text-slate-800">
+              <Stethoscope className="w-4 h-4 text-rose-600" />
+              Historia del Paciente
+            </span>
+            <ChevronRight className="w-4 h-4 text-slate-400" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('invoices')}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl hover:bg-slate-100/70 text-left transition"
+          >
+            <span className="flex items-center gap-3 text-sm font-semibold text-slate-800">
+              <Receipt className="w-4 h-4 text-emerald-700" />
+              Facturas y Gastos
+            </span>
+            <span className="text-xs font-bold text-slate-500">${totalSpent.toFixed(2)}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => schedulesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl hover:bg-slate-100/70 text-left transition"
+          >
+            <span className="flex items-center gap-3 text-sm font-semibold text-slate-800">
+              <Pill className="w-4 h-4 text-slate-600" />
+              Programar Medicamentos
+            </span>
+            <span
+              onClick={(e) => {
+                e.stopPropagation();
+                openScheduleModal();
+              }}
+              className="w-6 h-6 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-white"
+              title="Programar nuevo"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => caregiversSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl hover:bg-slate-100/70 text-left transition"
+          >
+            <span className="flex items-center gap-3 text-sm font-semibold text-slate-800">
+              <Users className="w-4 h-4 text-slate-600" />
+              Cuidadores y PINs
+            </span>
+            <span className="px-2.5 py-0.5 rounded-lg bg-[#86EFAC]/70 text-emerald-900 text-[11px] font-extrabold">
+              ⚡ {caregivers.length} ACTIVOS
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => countsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl hover:bg-slate-100/70 text-left transition"
+          >
+            <span className="flex items-center gap-3 text-sm font-semibold text-slate-800">
+              <Activity className="w-4 h-4 text-slate-600" />
+              Registros en Base de Datos
+            </span>
+            <span className="text-xs font-bold text-slate-400">{totalRecords}</span>
+          </button>
+        </div>
+
+        <div className="cuida-card-divider pt-1.5 mt-1.5">
+          <button
+            type="button"
+            onClick={onSwitchUser}
+            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl hover:bg-rose-50/70 text-left text-sm font-semibold text-slate-800 hover:text-rose-600 transition"
+          >
+            <LogOut className="w-4 h-4 text-slate-500" />
+            Bloquear / Cambiar de Cuidador
+          </button>
+        </div>
       </div>
 
-      {/* Gestión directa de Cuidadores y PINs en Más Opciones */}
-      <div className="pt-2 border-t border-slate-100">
-        <div className="mb-3 flex items-center justify-between">
+      {/* Tarjeta de Cuidadores y PINs */}
+      <div ref={caregiversSectionRef} className="cuida-card p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-extrabold text-slate-900">Cuidadores y PINs</h2>
-            <p className="text-xs text-slate-500">Agrega, cambia o elimina accesos familiares</p>
+            <p className="text-xs font-extrabold text-slate-500 uppercase flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5 text-[#1C8A9E]" />
+              Cuidadores y PINs
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Agrega, edita o elimina accesos familiares con PIN
+            </p>
           </div>
-          <span className="px-2.5 py-1 rounded-xl bg-[#E0F2F7] text-[#1C8A9E] text-xs font-bold">
+          <span className="cuida-status-done px-2.5 py-1 rounded-full text-[11px] font-extrabold shrink-0">
             {caregivers.length} activos
           </span>
         </div>
@@ -3790,14 +4129,331 @@ function MoreMenuView({
         />
       </div>
 
-      <button
-        type="button"
-        onClick={onSwitchUser}
-        className="w-full py-4 rounded-3xl bg-[#F5E1E1]/70 text-rose-700 font-bold text-sm flex items-center justify-center gap-2 active:scale-95 transition"
-      >
-        <LogOut className="w-4 h-4" />
-        Bloquear / Cambiar de Cuidador
-      </button>
+      {/* Tarjeta de Programar Medicamentos */}
+      <div ref={schedulesSectionRef} className="cuida-card p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold text-slate-500 uppercase flex items-center gap-1.5">
+              <Pill className="w-3.5 h-3.5 text-[#1C8A9E]" />
+              Programar medicamentos
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Los medicamentos programados aquí aparecerán automáticamente en Medicamentos.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={openScheduleModal}
+            className="cuida-btn-gradient px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1 shrink-0 active:scale-95 transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Programar
+          </button>
+        </div>
+
+        {medSchedules.length === 0 ? (
+          <div className="p-4 rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-center">
+            <p className="text-xs font-bold text-slate-600">No hay medicamentos programados</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Toca "+ Programar" para definir dosis y horarios diarios.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {medSchedules.map((sch: any) => (
+              <div
+                key={sch.id}
+                className="p-3 rounded-2xl bg-slate-50 border border-slate-100 flex items-start justify-between gap-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-extrabold text-slate-900 break-words">
+                    {sch.name} <span className="text-[#1C8A9E]">• {sch.dose}</span>
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1 mt-1">
+                    <span className="text-[10px] font-bold text-slate-500 mr-1">
+                      {sch.dosesPerDay || sch.times?.length || 1}x/día:
+                    </span>
+                    {(sch.times || []).map((t: string, i: number) => (
+                      <span
+                        key={i}
+                        className="px-2 py-0.5 rounded-lg bg-[#E0F2F7] text-[#1C8A9E] text-[10px] font-extrabold"
+                      >
+                        {formatTime12h(t)}
+                      </span>
+                    ))}
+                  </div>
+                  {sch.notes && (
+                    <p className="text-[11px] text-slate-500 mt-1">{sch.notes}</p>
+                  )}
+                </div>
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditScheduleModal(sch)}
+                    className="p-1.5 rounded-xl text-slate-400 hover:text-[#1C8A9E]"
+                    title="Editar horario"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteSchedule(sch.id)}
+                    className="p-1.5 rounded-xl text-slate-400 hover:text-rose-500"
+                    title="Eliminar medicamento programado"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Modal para programar medicamento */}
+      {showScheduleModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
+          <form
+            onSubmit={handleSaveSchedule}
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-slate-900">
+                {editingScheduleId ? 'Editar Horario de Medicamento' : 'Programar Medicamento'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowScheduleModal(false)}
+                className="p-2 rounded-xl bg-slate-100 text-slate-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Medicamento *
+              </label>
+              <input
+                type="text"
+                required
+                value={schName}
+                onChange={(e) => setSchName(e.target.value)}
+                placeholder="Ej. Losartán"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Dosis por toma *
+              </label>
+              <input
+                type="text"
+                required
+                value={schDose}
+                onChange={(e) => setSchDose(e.target.value)}
+                placeholder="Ej. 50 mg (1 tableta)"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1.5">
+                ¿Cuántas dosis al día?
+              </label>
+              <div className="grid grid-cols-6 gap-1.5">
+                {[1, 2, 3, 4, 5, 6].map((cnt) => (
+                  <button
+                    key={cnt}
+                    type="button"
+                    onClick={() => handleDosesCountChange(cnt)}
+                    className={`py-2 rounded-xl text-xs font-extrabold border transition ${
+                      schDosesPerDay === cnt
+                        ? 'bg-[#1C8A9E] border-[#1C8A9E] text-white'
+                        : 'bg-slate-50 border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {cnt}x
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1.5">
+                Horas de cada toma
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                {schTimes.map((t, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-2xl bg-slate-50 border border-slate-200 px-3 py-2.5 focus-within:border-[#1C8A9E] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#1C8A9E]/15 transition"
+                  >
+                    <span className="text-[10px] font-extrabold text-slate-400 uppercase flex items-center gap-1 mb-1">
+                      <Clock className="w-3 h-3 text-[#1C8A9E]" />
+                      Toma {idx + 1}
+                    </span>
+                    <Time12hInput
+                      compact
+                      value={t}
+                      onChange={(val) => {
+                        setSchTimes((prev) => prev.map((old, i) => (i === idx ? val : old)));
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Indicaciones (opcional)
+              </label>
+              <input
+                type="text"
+                value={schNotes}
+                onChange={(e) => setSchNotes(e.target.value)}
+                placeholder="Ej. Tomar con comida"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="cuida-btn-gradient w-full py-3.5 rounded-full font-bold text-sm active:scale-95 transition"
+            >
+              {editingScheduleId ? 'Guardar Horario' : 'Guardar y Enviar a Medicamentos'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Resumen actual en MySQL */}
+      <div ref={countsSectionRef} className="cuida-card p-4 space-y-2">
+        <p className="text-xs font-extrabold text-slate-500 uppercase">Registros almacenados</p>
+        <div className="grid grid-cols-2 gap-2 text-xs text-slate-700">
+          <div className="p-2.5 rounded-2xl bg-slate-50">
+            Líquidos: <strong>{dataCounts.liquids}</strong>
+          </div>
+          <div className="p-2.5 rounded-2xl bg-slate-50">
+            Medicamentos: <strong>{dataCounts.medications}</strong>
+          </div>
+          <div className="p-2.5 rounded-2xl bg-slate-50">
+            Exámenes: <strong>{dataCounts.exams}</strong>
+          </div>
+          <div className="p-2.5 rounded-2xl bg-slate-50">
+            Turnos: <strong>{dataCounts.shifts}</strong>
+          </div>
+          <div className="p-2.5 rounded-2xl bg-slate-50 col-span-2">
+            Facturas y gastos: <strong>{dataCounts.invoices}</strong>
+          </div>
+        </div>
+      </div>
+
+      {/* Zona de Peligro: Restablecer todos los datos en 0 */}
+      <div className="p-5 rounded-3xl bg-rose-50/80 border-2 border-rose-200 space-y-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+            <AlertCircle className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-base font-extrabold text-rose-900">
+              Restablecer todos los datos en 0
+            </h2>
+            <p className="text-xs text-rose-700 mt-1 leading-relaxed">
+              <strong>Advertencia 1:</strong> Esta acción vaciará por completo la base de datos de
+              líquidos, medicamentos, exámenes, turnos, facturas e historia del paciente.
+              Los cuidadores y sus PINs se conservarán para que puedas seguir entrando.
+            </p>
+          </div>
+        </div>
+
+        {step === 0 && (
+          <button
+            type="button"
+            onClick={() => setStep(1)}
+            className="w-full py-3.5 rounded-full bg-rose-600 text-white text-sm font-extrabold shadow-xs active:scale-95 transition"
+          >
+            Restablecer todos los datos en 0
+          </button>
+        )}
+
+        {step === 1 && (
+          <div className="p-4 rounded-2xl bg-white border border-rose-200 space-y-3">
+            <p className="text-xs font-extrabold text-rose-700 uppercase">
+              ⚠️ Advertencia 2 de 3: Acción irreversible
+            </p>
+            <p className="text-xs text-slate-700 leading-relaxed">
+              Se eliminarán permanentemente <strong>{totalRecords} registros</strong> y la ficha
+              médica actual en MySQL. <strong>No hay forma de recuperarlos después.</strong>
+            </p>
+            <label className="flex items-start gap-2.5 text-xs text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={acceptedRisk}
+                onChange={(e) => setAcceptedRisk(e.target.checked)}
+                className="mt-0.5 rounded border-rose-300 text-rose-600"
+              />
+              <span>Entiendo que todos los datos quedarán en 0 y no se pueden recuperar.</span>
+            </label>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={cancelReset}
+                className="flex-1 py-2.5 rounded-full bg-slate-100 text-slate-700 text-xs font-bold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={!acceptedRisk}
+                onClick={() => setStep(2)}
+                className="flex-1 py-2.5 rounded-full bg-rose-600 text-white text-xs font-bold disabled:opacity-40"
+              >
+                Continuar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {step === 2 && (
+          <div className="p-4 rounded-2xl bg-white border-2 border-rose-400 space-y-3">
+            <p className="text-xs font-extrabold text-rose-700 uppercase">
+              🛑 Advertencia 3 de 3: Confirmación final
+            </p>
+            <p className="text-xs text-slate-700">
+              Para confirmar el borrado total en la base de datos, escribe la palabra{' '}
+              <strong className="text-rose-700">BORRAR</strong>:
+            </p>
+            <input
+              type="text"
+              value={confirmWord}
+              onChange={(e) => setConfirmWord(e.target.value)}
+              placeholder="Escribe BORRAR"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-rose-300 text-sm font-bold tracking-wider uppercase"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={cancelReset}
+                disabled={resetting}
+                className="flex-1 py-2.5 rounded-full bg-slate-100 text-slate-700 text-xs font-bold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={resetting || confirmWord.trim().toUpperCase() !== 'BORRAR'}
+                onClick={handleFinalReset}
+                className="flex-1 py-2.5 rounded-full bg-rose-700 text-white text-xs font-extrabold disabled:opacity-40"
+              >
+                {resetting ? 'Borrando...' : 'Sí, dejar todo en 0'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -5116,582 +5772,3 @@ function CaregiversManager({ caregivers, activeCaregiver, onAdd, onUpdate, onDel
   );
 }
 
-function SettingsView({
-  activeCaregiver,
-  caregivers = [],
-  onAddCaregiver,
-  onUpdateCaregiver,
-  onDeleteCaregiver,
-  onSwitchUser,
-  onNavigate,
-  dataCounts,
-  medSchedules = [],
-  onAddSchedule,
-  onUpdateSchedule,
-  onDeleteSchedule,
-  onResetAll,
-  onBack,
-}: any) {
-  const [step, setStep] = useState(0); // 0: inicial | 1: segunda advertencia | 2: confirmación escrita
-  const [acceptedRisk, setAcceptedRisk] = useState(false);
-  const [confirmWord, setConfirmWord] = useState('');
-  const [resetting, setResetting] = useState(false);
-  const caregiversSectionRef = useRef<HTMLDivElement | null>(null);
-  const schedulesSectionRef = useRef<HTMLDivElement | null>(null);
-  const countsSectionRef = useRef<HTMLDivElement | null>(null);
-
-  // Programar medicamentos desde Configuración
-  const [showScheduleModal, setShowScheduleModal] = useState(false);
-  const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
-  const [schName, setSchName] = useState('');
-  const [schDose, setSchDose] = useState('');
-  const [schDosesPerDay, setSchDosesPerDay] = useState(2);
-  const [schTimes, setSchTimes] = useState<string[]>(['08:00', '20:00']);
-  const [schNotes, setSchNotes] = useState('');
-
-  const getDefaultTimes = (count: number): string[] => {
-    const presets: Record<number, string[]> = {
-      1: ['08:00'],
-      2: ['08:00', '20:00'],
-      3: ['08:00', '14:00', '20:00'],
-      4: ['06:00', '12:00', '18:00', '23:00'],
-      5: ['06:00', '10:00', '14:00', '18:00', '22:00'],
-      6: ['00:00', '04:00', '08:00', '12:00', '16:00', '20:00'],
-    };
-    return (
-      presets[count] ||
-      Array.from({ length: count }, (_, i) => `${String((8 + i * 3) % 24).padStart(2, '0')}:00`)
-    );
-  };
-
-  const handleDosesCountChange = (count: number) => {
-    setSchDosesPerDay(count);
-    setSchTimes((prev) => {
-      const defaults = getDefaultTimes(count);
-      return defaults.map((def, idx) => prev[idx] || def);
-    });
-  };
-
-  const openScheduleModal = () => {
-    setEditingScheduleId(null);
-    setSchName('');
-    setSchDose('');
-    setSchDosesPerDay(2);
-    setSchTimes(['08:00', '20:00']);
-    setSchNotes('');
-    setShowScheduleModal(true);
-  };
-
-  const openEditScheduleModal = (sch: any) => {
-    const times = Array.isArray(sch.times) && sch.times.length > 0 ? sch.times : ['08:00'];
-    setEditingScheduleId(sch.id);
-    setSchName(sch.name || '');
-    setSchDose(sch.dose || '');
-    setSchDosesPerDay(times.length);
-    setSchTimes(times);
-    setSchNotes(sch.notes || '');
-    setShowScheduleModal(true);
-  };
-
-  const handleSaveSchedule = async (e: any) => {
-    e.preventDefault();
-    if (!schName.trim() || !schDose.trim()) return;
-    const cleanTimes = [...schTimes].filter(Boolean).sort();
-    const payload = {
-      name: schName.trim(),
-      dose: schDose.trim(),
-      dosesPerDay: cleanTimes.length,
-      times: cleanTimes,
-      notes: schNotes.trim(),
-    };
-    const ok = editingScheduleId
-      ? await onUpdateSchedule(editingScheduleId, payload)
-      : await onAddSchedule(payload);
-    if (ok) {
-      setShowScheduleModal(false);
-      setEditingScheduleId(null);
-    }
-  };
-
-  const totalRecords =
-    dataCounts.liquids +
-    dataCounts.medications +
-    dataCounts.exams +
-    dataCounts.shifts +
-    dataCounts.invoices;
-
-  const cancelReset = () => {
-    setStep(0);
-    setAcceptedRisk(false);
-    setConfirmWord('');
-  };
-
-  const handleFinalReset = async () => {
-    if (!acceptedRisk || confirmWord.trim().toUpperCase() !== 'BORRAR') return;
-    setResetting(true);
-    const ok = await onResetAll();
-    setResetting(false);
-    if (ok) cancelReset();
-  };
-
-  return (
-    <div className="space-y-5">
-      <div className="flex items-center gap-3">
-        <button onClick={onBack} className="cuida-btn-pill p-2.5 rounded-full text-slate-600 active:scale-95 transition">
-          <ChevronLeft className="w-5 h-5" />
-        </button>
-        <div>
-          <h1 className="text-xl font-extrabold text-slate-900">Configuración</h1>
-          <p className="text-xs text-slate-500">Perfil, cuidadores, medicamentos y sistema</p>
-        </div>
-      </div>
-
-      {/* Tarjeta de menú de Configuración estilo perfil */}
-      <div className="cuida-card p-3 space-y-1.5">
-        {/* Cabecera de perfil del cuidador activo */}
-        <div className="rounded-2xl border border-slate-200/70 bg-white/90 p-3.5 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-base font-extrabold text-slate-900 truncate">
-              {activeCaregiver?.name || 'Cuidador'}
-            </p>
-            <p className="text-xs text-slate-400 font-medium truncate">
-              {activeCaregiver?.role || 'Familiar'} • PIN activo
-            </p>
-          </div>
-          <div className="p-0.5 rounded-full bg-gradient-to-tr from-amber-400 via-pink-500 to-indigo-500 shrink-0 shadow-xs">
-            <div
-              className="w-11 h-11 rounded-full flex items-center justify-center text-white font-extrabold text-sm border-2 border-white"
-              style={{ backgroundColor: activeCaregiver?.color || '#1C8A9E' }}
-            >
-              {(activeCaregiver?.name || 'C').slice(0, 1).toUpperCase()}
-            </div>
-          </div>
-        </div>
-
-        {/* Filas de menú */}
-        <div className="space-y-0.5 pt-1">
-          <button
-            type="button"
-            onClick={() => onNavigate?.('history')}
-            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-slate-100/80 hover:bg-slate-100 text-left transition"
-          >
-            <span className="flex items-center gap-3 text-sm font-bold text-slate-900">
-              <UserCheck className="w-4 h-4 text-slate-800" />
-              Ficha del Paciente
-            </span>
-            <ChevronRight className="w-4 h-4 text-slate-400" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => schedulesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl hover:bg-slate-100/70 text-left transition"
-          >
-            <span className="flex items-center gap-3 text-sm font-semibold text-slate-800">
-              <Pill className="w-4 h-4 text-slate-500" />
-              Programar Medicamentos
-            </span>
-            <span
-              onClick={(e) => {
-                e.stopPropagation();
-                openScheduleModal();
-              }}
-              className="w-6 h-6 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-white"
-              title="Programar nuevo"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => caregiversSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl hover:bg-slate-100/70 text-left transition"
-          >
-            <span className="flex items-center gap-3 text-sm font-semibold text-slate-800">
-              <Users className="w-4 h-4 text-slate-500" />
-              Cuidadores y PINs
-            </span>
-            <span className="px-2.5 py-0.5 rounded-lg bg-[#86EFAC]/70 text-emerald-900 text-[11px] font-extrabold">
-              ⚡ {caregivers.length} ACTIVOS
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => countsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl hover:bg-slate-100/70 text-left transition"
-          >
-            <span className="flex items-center gap-3 text-sm font-semibold text-slate-800">
-              <Activity className="w-4 h-4 text-slate-500" />
-              Registros en Base de Datos
-            </span>
-            <span className="text-xs font-bold text-slate-400">{totalRecords}</span>
-          </button>
-        </div>
-
-        <div className="cuida-card-divider pt-1.5 mt-1.5 space-y-0.5">
-          <button
-            type="button"
-            onClick={onSwitchUser}
-            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl hover:bg-rose-50/70 text-left text-sm font-semibold text-slate-800 hover:text-rose-600 transition"
-          >
-            <LogOut className="w-4 h-4 text-slate-500" />
-            Cambiar de Cuidador / Salir
-          </button>
-        </div>
-      </div>
-
-      {/* Tarjeta de Cuidadores y PINs (como las demás tarjetas) */}
-      <div ref={caregiversSectionRef} className="cuida-card p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <p className="text-xs font-extrabold text-slate-500 uppercase flex items-center gap-1.5">
-              <Users className="w-3.5 h-3.5 text-[#1C8A9E]" />
-              Cuidadores y PINs
-            </p>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Agrega, edita o elimina accesos familiares con PIN
-            </p>
-          </div>
-          <span className="cuida-status-done px-2.5 py-1 rounded-full text-[11px] font-extrabold shrink-0">
-            {caregivers.length} activos
-          </span>
-        </div>
-        <CaregiversManager
-          caregivers={caregivers}
-          activeCaregiver={activeCaregiver}
-          onAdd={onAddCaregiver}
-          onUpdate={onUpdateCaregiver}
-          onDelete={onDeleteCaregiver}
-        />
-      </div>
-
-      {/* Sección Programar Medicamentos (sincronizada con la pestaña Medicamentos) */}
-      <div ref={schedulesSectionRef} className="cuida-card p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-xs font-extrabold text-slate-500 uppercase flex items-center gap-1.5">
-              <Pill className="w-3.5 h-3.5 text-[#1C8A9E]" />
-              Programar medicamentos
-            </p>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Los medicamentos programados aquí aparecerán automáticamente en Medicamentos.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={openScheduleModal}
-            className="cuida-btn-gradient px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1 shrink-0 active:scale-95 transition"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Programar
-          </button>
-        </div>
-
-        {medSchedules.length === 0 ? (
-          <div className="p-4 rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-center">
-            <p className="text-xs font-bold text-slate-600">No hay medicamentos programados</p>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Toca "+ Programar" para definir dosis y horarios diarios.
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {medSchedules.map((sch: any) => (
-              <div
-                key={sch.id}
-                className="p-3 rounded-2xl bg-slate-50 border border-slate-100 flex items-start justify-between gap-2"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-extrabold text-slate-900 break-words">
-                    {sch.name} <span className="text-[#1C8A9E]">• {sch.dose}</span>
-                  </p>
-                  <div className="flex flex-wrap items-center gap-1 mt-1">
-                    <span className="text-[10px] font-bold text-slate-500 mr-1">
-                      {sch.dosesPerDay || sch.times?.length || 1}x/día:
-                    </span>
-                    {(sch.times || []).map((t: string, i: number) => (
-                      <span
-                        key={i}
-                        className="px-2 py-0.5 rounded-lg bg-[#E0F2F7] text-[#1C8A9E] text-[10px] font-extrabold"
-                      >
-                        {formatTime12h(t)}
-                      </span>
-                    ))}
-                  </div>
-                  {sch.notes && (
-                    <p className="text-[11px] text-slate-500 mt-1">{sch.notes}</p>
-                  )}
-                </div>
-                <div className="flex items-center gap-0.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => openEditScheduleModal(sch)}
-                    className="p-1.5 rounded-xl text-slate-400 hover:text-[#1C8A9E]"
-                    title="Editar horario"
-                  >
-                    <Edit3 className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteSchedule(sch.id)}
-                    className="p-1.5 rounded-xl text-slate-400 hover:text-rose-500"
-                    title="Eliminar medicamento programado"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Modal para programar medicamento desde Configuración */}
-      {showScheduleModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
-          <form
-            onSubmit={handleSaveSchedule}
-            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter max-h-[90vh] overflow-y-auto"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-extrabold text-slate-900">
-                {editingScheduleId ? 'Editar Horario de Medicamento' : 'Programar Medicamento'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowScheduleModal(false)}
-                className="p-2 rounded-xl bg-slate-100 text-slate-500"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-slate-600 block mb-1">
-                Medicamento *
-              </label>
-              <input
-                type="text"
-                required
-                value={schName}
-                onChange={(e) => setSchName(e.target.value)}
-                placeholder="Ej. Losartán"
-                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-slate-600 block mb-1">
-                Dosis por toma *
-              </label>
-              <input
-                type="text"
-                required
-                value={schDose}
-                onChange={(e) => setSchDose(e.target.value)}
-                placeholder="Ej. 50 mg (1 tableta)"
-                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-slate-600 block mb-1.5">
-                ¿Cuántas dosis al día?
-              </label>
-              <div className="grid grid-cols-6 gap-1.5">
-                {[1, 2, 3, 4, 5, 6].map((cnt) => (
-                  <button
-                    key={cnt}
-                    type="button"
-                    onClick={() => handleDosesCountChange(cnt)}
-                    className={`py-2 rounded-xl text-xs font-extrabold border transition ${
-                      schDosesPerDay === cnt
-                        ? 'bg-[#1C8A9E] border-[#1C8A9E] text-white'
-                        : 'bg-slate-50 border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    {cnt}x
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-slate-600 block mb-1.5">
-                Horas de cada toma
-              </label>
-              <div className="grid grid-cols-2 gap-2.5">
-                {schTimes.map((t, idx) => (
-                  <div
-                    key={idx}
-                    className="rounded-2xl bg-slate-50 border border-slate-200 px-3 py-2.5 focus-within:border-[#1C8A9E] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#1C8A9E]/15 transition"
-                  >
-                    <span className="text-[10px] font-extrabold text-slate-400 uppercase flex items-center gap-1 mb-1">
-                      <Clock className="w-3 h-3 text-[#1C8A9E]" />
-                      Toma {idx + 1}
-                    </span>
-                    <Time12hInput
-                      compact
-                      value={t}
-                      onChange={(val) => {
-                        setSchTimes((prev) => prev.map((old, i) => (i === idx ? val : old)));
-                      }}
-                    />
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-slate-600 block mb-1">
-                Indicaciones (opcional)
-              </label>
-              <input
-                type="text"
-                value={schNotes}
-                onChange={(e) => setSchNotes(e.target.value)}
-                placeholder="Ej. Tomar con comida"
-                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full py-3.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-sm shadow-md active:scale-95 transition"
-            >
-              {editingScheduleId ? 'Guardar Horario' : 'Guardar y Enviar a Medicamentos'}
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* Resumen actual en MySQL */}
-      <div ref={countsSectionRef} className="cuida-card p-4 space-y-2">
-        <p className="text-xs font-extrabold text-slate-500 uppercase">Registros almacenados</p>
-        <div className="grid grid-cols-2 gap-2 text-xs text-slate-700">
-          <div className="p-2.5 rounded-2xl bg-slate-50">
-            Líquidos: <strong>{dataCounts.liquids}</strong>
-          </div>
-          <div className="p-2.5 rounded-2xl bg-slate-50">
-            Medicamentos: <strong>{dataCounts.medications}</strong>
-          </div>
-          <div className="p-2.5 rounded-2xl bg-slate-50">
-            Exámenes: <strong>{dataCounts.exams}</strong>
-          </div>
-          <div className="p-2.5 rounded-2xl bg-slate-50">
-            Turnos: <strong>{dataCounts.shifts}</strong>
-          </div>
-          <div className="p-2.5 rounded-2xl bg-slate-50 col-span-2">
-            Facturas y gastos: <strong>{dataCounts.invoices}</strong>
-          </div>
-        </div>
-      </div>
-
-      {/* Zona de Peligro: Restablecer todos los datos en 0 */}
-      <div className="p-5 rounded-3xl bg-rose-50/80 border-2 border-rose-200 space-y-4">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
-            <AlertCircle className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-extrabold text-rose-900">
-              Restablecer todos los datos en 0
-            </h2>
-            <p className="text-xs text-rose-700 mt-1 leading-relaxed">
-              <strong>Advertencia 1:</strong> Esta acción vaciará por completo la base de datos de
-              líquidos, medicamentos, exámenes, turnos, facturas e historia del paciente.
-              Los cuidadores y sus PINs se conservarán para que puedas seguir entrando.
-            </p>
-          </div>
-        </div>
-
-        {step === 0 && (
-          <button
-            type="button"
-            onClick={() => setStep(1)}
-            className="w-full py-3.5 rounded-2xl bg-rose-600 text-white text-sm font-extrabold shadow-xs active:scale-95 transition"
-          >
-            Restablecer todos los datos en 0
-          </button>
-        )}
-
-        {step === 1 && (
-          <div className="p-4 rounded-2xl bg-white border border-rose-200 space-y-3">
-            <p className="text-xs font-extrabold text-rose-700 uppercase">
-              ⚠️ Advertencia 2 de 3: Acción irreversible
-            </p>
-            <p className="text-xs text-slate-700 leading-relaxed">
-              Se eliminarán permanentemente <strong>{totalRecords} registros</strong> y la ficha
-              médica actual en MySQL. <strong>No hay forma de recuperarlos después.</strong>
-            </p>
-            <label className="flex items-start gap-2.5 text-xs text-slate-800 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={acceptedRisk}
-                onChange={(e) => setAcceptedRisk(e.target.checked)}
-                className="mt-0.5 rounded border-rose-300 text-rose-600"
-              />
-              <span>Entiendo que todos los datos quedarán en 0 y no se pueden recuperar.</span>
-            </label>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={cancelReset}
-                className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={!acceptedRisk}
-                onClick={() => setStep(2)}
-                className="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold disabled:opacity-40"
-              >
-                Continuar
-              </button>
-            </div>
-          </div>
-        )}
-
-        {step === 2 && (
-          <div className="p-4 rounded-2xl bg-white border-2 border-rose-400 space-y-3">
-            <p className="text-xs font-extrabold text-rose-700 uppercase">
-              🛑 Advertencia 3 de 3: Confirmación final
-            </p>
-            <p className="text-xs text-slate-700">
-              Para confirmar el borrado total en la base de datos, escribe la palabra{' '}
-              <strong className="text-rose-700">BORRAR</strong>:
-            </p>
-            <input
-              type="text"
-              value={confirmWord}
-              onChange={(e) => setConfirmWord(e.target.value)}
-              placeholder="Escribe BORRAR"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-rose-300 text-sm font-bold tracking-wider uppercase"
-            />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={cancelReset}
-                disabled={resetting}
-                className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={resetting || confirmWord.trim().toUpperCase() !== 'BORRAR'}
-                onClick={handleFinalReset}
-                className="flex-1 py-2.5 rounded-xl bg-rose-700 text-white text-xs font-extrabold disabled:opacity-40"
-              >
-                {resetting ? 'Borrando...' : 'Sí, dejar todo en 0'}
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
