@@ -38,6 +38,8 @@ import {
   UserCheck,
   Sparkles,
   Download,
+  Bell,
+  BellRing,
 } from 'lucide-react';
 import {
   ReportPeriodMode,
@@ -528,10 +530,12 @@ export default function App() {
   const [caregivers, setCaregivers] = useState([]);
   const [liquids, setLiquids] = useState([]);
   const [medications, setMedications] = useState([]);
+  const [medSchedules, setMedSchedules] = useState([]);
   const [exams, setExams] = useState([]);
   const [shifts, setShifts] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [patient, setPatient] = useState(DEFAULT_PATIENT);
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   // Navegación y UI global
   const [activeTab, setActiveTab] = useState('home'); // home | liquids | meds | shifts | more | exams | history | invoices | settings
@@ -541,6 +545,7 @@ export default function App() {
   const [globalSearch, setGlobalSearch] = useState('');
 
   const syncErrorShownRef = useRef(false);
+  const notifiedMedsRef = useRef<Set<string>>(new Set());
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -567,6 +572,7 @@ export default function App() {
           (b.timestampKey || b.createdAt || '').localeCompare(a.timestampKey || a.createdAt || '')
         )
       );
+      setMedSchedules(Array.isArray(data.medSchedules) ? data.medSchedules : []);
       setExams(
         (Array.isArray(data.exams) ? data.exams : []).sort((a, b) =>
           (b.createdAt || '').localeCompare(a.createdAt || '')
@@ -599,11 +605,95 @@ export default function App() {
     const interval = setInterval(() => {
       syncFromServer(false);
     }, 6000);
-    return () => clearInterval(interval);
+    const clockInterval = setInterval(() => {
+      setNowTick(Date.now());
+    }, 30000);
+    return () => {
+      clearInterval(interval);
+      clearInterval(clockInterval);
+    };
   }, []);
 
   // Cálculos derivados para el Dashboard y Balance Hídrico diario
   const todayStr = getTodayStr();
+
+  const timeToMins = (t: string) => {
+    const [h, m] = (t || '00:00').split(':').map(Number);
+    return (h || 0) * 60 + (m || 0);
+  };
+
+  // Agenda diaria de medicamentos programados y detección de tomas próximas / atrasadas
+  const todayMedAgenda = useMemo(() => {
+    const now = new Date(nowTick);
+    const currentMins = now.getHours() * 60 + now.getMinutes();
+    const todayTaken = medications.filter((m) => m.date === todayStr);
+    const list: any[] = [];
+
+    medSchedules.forEach((sch) => {
+      const times = Array.isArray(sch.times) ? sch.times : [];
+      times.forEach((timeStr: string) => {
+        const targetMins = timeToMins(timeStr);
+        const matchedTake = todayTaken.find(
+          (m) =>
+            (m.scheduleId === sch.id && m.scheduledTime === timeStr) ||
+            (m.name?.toLowerCase() === sch.name?.toLowerCase() &&
+              Math.abs(timeToMins(m.time) - targetMins) <= 75)
+        );
+        const diffMins = targetMins - currentMins;
+        let status: 'taken' | 'upcoming' | 'overdue' | 'pending' = 'pending';
+        if (matchedTake) {
+          status = 'taken';
+        } else if (diffMins >= -15 && diffMins <= 30) {
+          status = 'upcoming';
+        } else if (diffMins < -15) {
+          status = 'overdue';
+        }
+
+        list.push({
+          key: `${sch.id}-${timeStr}`,
+          scheduleId: sch.id,
+          name: sch.name,
+          dose: sch.dose,
+          notes: sch.notes || '',
+          timeStr,
+          diffMins,
+          status,
+          takenRecord: matchedTake || null,
+        });
+      });
+    });
+
+    return list.sort((a, b) => a.timeStr.localeCompare(b.timeStr));
+  }, [medSchedules, medications, todayStr, nowTick]);
+
+  const upcomingMedAlerts = useMemo(
+    () => todayMedAgenda.filter((item) => item.status === 'upcoming' || item.status === 'overdue'),
+    [todayMedAgenda]
+  );
+
+  // Disparar notificación nativa del navegador si hay permiso y se aproxima una toma
+  useEffect(() => {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    upcomingMedAlerts.forEach((item) => {
+      if (item.status !== 'upcoming') return;
+      const notifKey = `${todayStr}_${item.scheduleId}_${item.timeStr}`;
+      if (notifiedMedsRef.current.has(notifKey)) return;
+      notifiedMedsRef.current.add(notifKey);
+      const minsLabel =
+        item.diffMins > 0
+          ? `En ${item.diffMins} min (${item.timeStr})`
+          : item.diffMins === 0
+          ? `¡Es ahora (${item.timeStr})!`
+          : `Hace ${Math.abs(item.diffMins)} min (${item.timeStr})`;
+      try {
+        new Notification(`💊 Medicamento próximo: ${item.name}`, {
+          body: `${item.dose} • ${minsLabel}`,
+        });
+      } catch {
+        // Algunos navegadores móviles requieren ServiceWorker para Notification constructor
+      }
+    });
+  }, [upcomingMedAlerts, todayStr]);
   const todayFluidStats = useMemo(() => {
     const todays = liquids.filter((l) => l.date === todayStr);
     const intake = todays
@@ -645,6 +735,7 @@ export default function App() {
       const savedItem = res.record || { ...record, id: `tmp-${Date.now()}` };
       if (collectionName === 'liquids') setLiquids((p) => [savedItem, ...p]);
       if (collectionName === 'medications') setMedications((p) => [savedItem, ...p]);
+      if (collectionName === 'med_schedules') setMedSchedules((p) => [savedItem, ...p]);
       if (collectionName === 'exams') setExams((p) => [savedItem, ...p]);
       if (collectionName === 'shifts') setShifts((p) => [savedItem, ...p]);
       if (collectionName === 'invoices') setInvoices((p) => [savedItem, ...p]);
@@ -676,6 +767,7 @@ export default function App() {
         prev.map((item) => (item.id === id ? updatedItem || { ...item, ...payload } : item));
       if (collectionName === 'liquids') setLiquids(updater);
       if (collectionName === 'medications') setMedications(updater);
+      if (collectionName === 'med_schedules') setMedSchedules(updater);
       if (collectionName === 'exams') setExams(updater);
       if (collectionName === 'shifts') setShifts(updater);
       if (collectionName === 'invoices') setInvoices(updater);
@@ -699,6 +791,7 @@ export default function App() {
       const remover = (prev) => prev.filter((item) => item.id !== id);
       if (collectionName === 'liquids') setLiquids(remover);
       if (collectionName === 'medications') setMedications(remover);
+      if (collectionName === 'med_schedules') setMedSchedules(remover);
       if (collectionName === 'exams') setExams(remover);
       if (collectionName === 'shifts') setShifts(remover);
       if (collectionName === 'invoices') setInvoices(remover);
@@ -759,6 +852,7 @@ export default function App() {
       });
       setLiquids([]);
       setMedications([]);
+      setMedSchedules([]);
       setExams([]);
       setShifts([]);
       setInvoices([]);
@@ -806,6 +900,23 @@ export default function App() {
               todayFluidStats={todayFluidStats}
               currentShiftInfo={currentShiftInfo}
               medications={medications}
+              upcomingMedAlerts={upcomingMedAlerts}
+              onQuickTakeMed={(item) =>
+                addRecord(
+                  'medications',
+                  {
+                    name: item.name,
+                    dose: item.dose,
+                    date: getTodayStr(),
+                    time: getCurrentTimeStr(),
+                    notes: item.notes || `Toma programada (${item.timeStr})`,
+                    scheduleId: item.scheduleId,
+                    scheduledTime: item.timeStr,
+                    timestampKey: `${getTodayStr()}T${getCurrentTimeStr()}`,
+                  },
+                  `${item.name} marcado como tomado`
+                )
+              }
               exams={exams}
               pendingExamsCount={pendingExamsCount}
               globalSearch={globalSearch}
@@ -835,6 +946,9 @@ export default function App() {
           {activeTab === 'meds' && (
             <MedicationsView
               medications={medications}
+              medSchedules={medSchedules}
+              todayMedAgenda={todayMedAgenda}
+              upcomingMedAlerts={upcomingMedAlerts}
               patientName={patient?.fullName}
               onAdd={(data) => addRecord('medications', data, 'Toma de medicamento registrada')}
               onUpdate={(id, data) => updateRecord('medications', id, data, 'Toma actualizada')}
@@ -843,6 +957,19 @@ export default function App() {
                   title: 'Eliminar toma',
                   message: '¿Deseas eliminar este registro de medicamento?',
                   onConfirm: () => deleteRecord('medications', id, 'Toma eliminada'),
+                })
+              }
+              onAddSchedule={(data) =>
+                addRecord('med_schedules', data, 'Medicamento programado en la agenda')
+              }
+              onUpdateSchedule={(id, data) =>
+                updateRecord('med_schedules', id, data, 'Horario de medicamento actualizado')
+              }
+              onDeleteSchedule={(id) =>
+                setConfirmModal({
+                  title: 'Eliminar medicamento programado',
+                  message: 'Se quitará este medicamento y sus horarios de la agenda diaria.',
+                  onConfirm: () => deleteRecord('med_schedules', id, 'Medicamento programado eliminado'),
                 })
               }
             />
@@ -1029,11 +1156,16 @@ export default function App() {
                 }`}
               >
                 <div
-                  className={`p-1.5 rounded-xl transition-colors ${
+                  className={`relative p-1.5 rounded-xl transition-colors ${
                     isActive ? 'bg-[#E0F2F7]/80' : 'bg-transparent'
                   }`}
                 >
                   <Icon className="w-5 h-5" strokeWidth={isActive ? 2.4 : 1.9} />
+                  {item.id === 'meds' && upcomingMedAlerts.length > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-extrabold flex items-center justify-center">
+                      {upcomingMedAlerts.length}
+                    </span>
+                  )}
                 </div>
                 <span
                   className={`text-[11px] mt-0.5 ${
@@ -1060,13 +1192,15 @@ function HomeView({
   todayFluidStats,
   currentShiftInfo,
   medications,
+  upcomingMedAlerts = [],
+  onQuickTakeMed,
   exams,
   pendingExamsCount,
   globalSearch,
   setGlobalSearch,
   onNavigate,
   onSwitchUser,
-}) {
+}: any) {
   const latestMed = medications[0];
   const filteredResults = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
@@ -1162,6 +1296,56 @@ function HomeView({
               ))}
             </>
           )}
+        </div>
+      )}
+
+      {/* Notificaciones de Medicamentos Próximos */}
+      {upcomingMedAlerts.length > 0 && (
+        <div className="rounded-3xl bg-amber-50 border border-amber-200 p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-amber-800">
+              <BellRing className="w-4 h-4 animate-pulse" />
+              <span className="text-xs font-extrabold uppercase tracking-wide">
+                Próximas tomas ({upcomingMedAlerts.length})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('meds')}
+              className="text-[11px] font-bold text-[#1C8A9E]"
+            >
+              Ver agenda
+            </button>
+          </div>
+          <div className="space-y-2">
+            {upcomingMedAlerts.slice(0, 3).map((alert) => (
+              <div
+                key={alert.key}
+                className="bg-white rounded-2xl p-3 border border-amber-100 flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-slate-900 truncate">
+                    {alert.name} • <span className="text-[#1C8A9E]">{alert.dose}</span>
+                  </p>
+                  <p className="text-[11px] text-amber-700 font-semibold">
+                    Hora: {alert.timeStr}{' '}
+                    {alert.status === 'overdue'
+                      ? `(atrasado ${Math.abs(alert.diffMins)} min)`
+                      : alert.diffMins <= 0
+                      ? '(¡Es ahora!)'
+                      : `(en ${alert.diffMins} min)`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onQuickTakeMed(alert)}
+                  className="px-3 py-1.5 rounded-xl bg-[#1C8A9E] text-white text-[11px] font-bold shrink-0 active:scale-95"
+                >
+                  Tomada
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -1872,7 +2056,19 @@ function LiquidsView({ liquids, todayFluidStats, patientName, onAdd, onUpdate, o
 // ============================================================================
 // 8. MÓDULO B: CONTROL DE MEDICAMENTOS (LÍNEA DE TIEMPO)
 // ============================================================================
-function MedicationsView({ medications, patientName, onAdd, onUpdate, onDelete }: any) {
+function MedicationsView({
+  medications,
+  medSchedules = [],
+  todayMedAgenda = [],
+  upcomingMedAlerts = [],
+  patientName,
+  onAdd,
+  onUpdate,
+  onDelete,
+  onAddSchedule,
+  onUpdateSchedule,
+  onDeleteSchedule,
+}: any) {
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showPdfModal, setShowPdfModal] = useState(false);
@@ -1881,6 +2077,101 @@ function MedicationsView({ medications, patientName, onAdd, onUpdate, onDelete }
   const [date, setDate] = useState(getTodayStr());
   const [time, setTime] = useState(getCurrentTimeStr());
   const [notes, setNotes] = useState('');
+
+  // Modal para programar medicamento (dosis al día + horas)
+  const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
+  const [schName, setSchName] = useState('');
+  const [schDose, setSchDose] = useState('');
+  const [schDosesPerDay, setSchDosesPerDay] = useState(2);
+  const [schTimes, setSchTimes] = useState<string[]>(['08:00', '20:00']);
+  const [schNotes, setSchNotes] = useState('');
+  const [notifPerm, setNotifPerm] = useState<string>(() =>
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  );
+
+  const getDefaultTimes = (count: number): string[] => {
+    const presets: Record<number, string[]> = {
+      1: ['08:00'],
+      2: ['08:00', '20:00'],
+      3: ['08:00', '14:00', '20:00'],
+      4: ['06:00', '12:00', '18:00', '23:00'],
+      5: ['06:00', '10:00', '14:00', '18:00', '22:00'],
+      6: ['00:00', '04:00', '08:00', '12:00', '16:00', '20:00'],
+    };
+    return presets[count] || Array.from({ length: count }, (_, i) => `${String((8 + i * 3) % 24).padStart(2, '0')}:00`);
+  };
+
+  const handleDosesCountChange = (count: number) => {
+    setSchDosesPerDay(count);
+    setSchTimes((prev) => {
+      const defaults = getDefaultTimes(count);
+      return defaults.map((def, idx) => prev[idx] || def);
+    });
+  };
+
+  const openScheduleModal = () => {
+    setEditingScheduleId(null);
+    setSchName('');
+    setSchDose('');
+    setSchDosesPerDay(2);
+    setSchTimes(['08:00', '20:00']);
+    setSchNotes('');
+    setShowScheduleModal(true);
+  };
+
+  const openEditScheduleModal = (sch: any) => {
+    const times = Array.isArray(sch.times) && sch.times.length > 0 ? sch.times : ['08:00'];
+    setEditingScheduleId(sch.id);
+    setSchName(sch.name || '');
+    setSchDose(sch.dose || '');
+    setSchDosesPerDay(times.length);
+    setSchTimes(times);
+    setSchNotes(sch.notes || '');
+    setShowScheduleModal(true);
+  };
+
+  const handleSaveSchedule = async (e: any) => {
+    e.preventDefault();
+    if (!schName.trim() || !schDose.trim()) return;
+    const cleanTimes = [...schTimes].filter(Boolean).sort();
+    const payload = {
+      name: schName.trim(),
+      dose: schDose.trim(),
+      dosesPerDay: cleanTimes.length,
+      times: cleanTimes,
+      notes: schNotes.trim(),
+    };
+    const ok = editingScheduleId
+      ? await onUpdateSchedule(editingScheduleId, payload)
+      : await onAddSchedule(payload);
+    if (ok) {
+      setShowScheduleModal(false);
+      setEditingScheduleId(null);
+    }
+  };
+
+  const requestBrowserNotifications = async () => {
+    if (typeof Notification === 'undefined') return;
+    try {
+      const perm = await Notification.requestPermission();
+      setNotifPerm(perm);
+    } catch {
+      // ignore
+    }
+  };
+
+  const markAgendaTaken = (item: any) =>
+    onAdd({
+      name: item.name,
+      dose: item.dose,
+      date: getTodayStr(),
+      time: getCurrentTimeStr(),
+      notes: item.notes || `Toma programada (${item.timeStr})`,
+      scheduleId: item.scheduleId,
+      scheduledTime: item.timeStr,
+      timestampKey: `${getTodayStr()}T${getCurrentTimeStr()}`,
+    });
 
   // Sugerencias rápidas basadas en medicamentos ya registrados
   const recentMedNames = useMemo(() => {
@@ -1947,27 +2238,222 @@ function MedicationsView({ medications, patientName, onAdd, onUpdate, onDelete }
       <div className="flex items-center justify-between gap-2">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900">Medicamentos</h1>
-          <p className="text-xs text-slate-500 mt-0.5">Línea de tiempo cronológica de tomas</p>
+          <p className="text-xs text-slate-500 mt-0.5">Horarios diarios y línea de tiempo</p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setShowPdfModal(true)}
-            className="px-3 py-2.5 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1.5 hover:bg-slate-200 active:scale-95 transition"
+            className="px-2.5 py-2.5 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1 hover:bg-slate-200 active:scale-95 transition"
           >
             <Download className="w-3.5 h-3.5" />
             PDF
           </button>
           <button
             type="button"
+            onClick={openScheduleModal}
+            className="px-3 py-2.5 rounded-2xl bg-[#FDF2DC] text-amber-800 font-bold text-xs flex items-center gap-1 active:scale-95 transition"
+          >
+            <Bell className="w-3.5 h-3.5" />
+            Planificar
+          </button>
+          <button
+            type="button"
             onClick={openQuickModal}
-            className="px-3.5 py-2.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition"
+            className="px-3 py-2.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-xs flex items-center gap-1 shadow-sm active:scale-95 transition"
           >
             <Plus className="w-4 h-4" />
-            Nueva
+            Toma
           </button>
         </div>
       </div>
+
+      {/* Notificaciones de próximas tomas + permiso de navegador */}
+      {(upcomingMedAlerts.length > 0 || notifPerm === 'default') && (
+        <div className="space-y-2.5">
+          {notifPerm === 'default' && (
+            <div className="p-3.5 rounded-2xl bg-[#E0F2F7]/70 border border-[#1C8A9E]/20 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Bell className="w-4 h-4 text-[#1C8A9E] shrink-0" />
+                <p className="text-xs text-slate-700">
+                  Activa las notificaciones para recibir avisos cuando se acerque una dosis.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={requestBrowserNotifications}
+                className="px-3 py-1.5 rounded-xl bg-[#1C8A9E] text-white text-[11px] font-bold shrink-0"
+              >
+                Activar
+              </button>
+            </div>
+          )}
+
+          {upcomingMedAlerts.length > 0 && (
+            <div className="p-4 rounded-3xl bg-amber-50 border border-amber-200 space-y-2">
+              <div className="flex items-center gap-2 text-amber-800">
+                <BellRing className="w-4 h-4 animate-pulse" />
+                <p className="text-xs font-extrabold uppercase">
+                  Toma próxima / pendiente ahora ({upcomingMedAlerts.length})
+                </p>
+              </div>
+              {upcomingMedAlerts.map((alert: any) => (
+                <div
+                  key={alert.key}
+                  className="bg-white rounded-2xl p-3 border border-amber-100 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-slate-900">
+                      {alert.name} • <span className="text-[#1C8A9E]">{alert.dose}</span>
+                    </p>
+                    <p className="text-[11px] text-amber-700 font-semibold">
+                      Hora: {alert.timeStr}{' '}
+                      {alert.status === 'overdue'
+                        ? `(atrasada ${Math.abs(alert.diffMins)} min)`
+                        : alert.diffMins <= 0
+                        ? '(¡Es ahora!)'
+                        : `(en ${alert.diffMins} min)`}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => markAgendaTaken(alert)}
+                    className="px-3 py-1.5 rounded-xl bg-[#1C8A9E] text-white text-[11px] font-bold shrink-0"
+                  >
+                    Marcar tomada
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Agenda de Hoy (Pauta Diaria) */}
+      {todayMedAgenda.length > 0 && (
+        <div className="p-4 rounded-3xl bg-[#F8FAFC] border border-slate-100 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-extrabold text-slate-700 uppercase tracking-wide">
+              Agenda de Hoy ({todayMedAgenda.filter((a: any) => a.status === 'taken').length}/
+              {todayMedAgenda.length} tomadas)
+            </h2>
+            <span className="text-[11px] text-slate-400 font-semibold">
+              {medSchedules.length} med(s) programados
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            {todayMedAgenda.map((item: any) => {
+              const isTaken = item.status === 'taken';
+              const isAlert = item.status === 'upcoming' || item.status === 'overdue';
+              return (
+                <div
+                  key={item.key}
+                  className={`p-3 rounded-2xl border flex items-center justify-between gap-2 ${
+                    isTaken
+                      ? 'bg-[#E1F7E3]/50 border-emerald-200'
+                      : isAlert
+                      ? 'bg-amber-50 border-amber-200'
+                      : 'bg-white border-slate-100'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`px-2.5 py-1 rounded-xl text-xs font-extrabold shrink-0 ${
+                        isTaken
+                          ? 'bg-emerald-600 text-white'
+                          : isAlert
+                          ? 'bg-amber-500 text-white'
+                          : 'bg-[#E0F2F7] text-[#1C8A9E]'
+                      }`}
+                    >
+                      {item.timeStr}
+                    </span>
+                    <div className="min-w-0">
+                      <p
+                        className={`text-xs font-extrabold truncate ${
+                          isTaken ? 'line-through text-slate-500' : 'text-slate-900'
+                        }`}
+                      >
+                        {item.name} • {item.dose}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {isTaken
+                          ? `Tomada a las ${item.takenRecord?.time || item.timeStr}`
+                          : item.status === 'overdue'
+                          ? `Atrasada (${Math.abs(item.diffMins)} min)`
+                          : item.status === 'upcoming'
+                          ? item.diffMins <= 0
+                            ? '¡Toca ahora!'
+                            : `En ${item.diffMins} min`
+                          : 'Programada'}
+                      </p>
+                    </div>
+                  </div>
+                  {isTaken ? (
+                    <span className="text-emerald-600 shrink-0">
+                      <CheckCircle2 className="w-5 h-5" />
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => markAgendaTaken(item)}
+                      className="px-3 py-1.5 rounded-xl bg-[#1C8A9E] text-white text-[11px] font-bold shrink-0 active:scale-95"
+                    >
+                      Tomar
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Medicamentos programados (editar / eliminar pautas) */}
+      {medSchedules.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-xs font-extrabold text-slate-500 uppercase tracking-wide">
+            Medicamentos Programados
+          </p>
+          <div className="space-y-2">
+            {medSchedules.map((sch: any) => (
+              <div
+                key={sch.id}
+                className="p-3.5 rounded-2xl bg-white border border-slate-100 shadow-2xs flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-slate-900">
+                    {sch.name} <span className="text-[#1C8A9E]">• {sch.dose}</span>
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {sch.dosesPerDay || sch.times?.length || 1} dosis/día:{' '}
+                    <strong>{(sch.times || []).join(', ')}</strong>
+                  </p>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditScheduleModal(sch)}
+                    className="p-1.5 text-slate-400 hover:text-[#1C8A9E]"
+                    title="Editar horario"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteSchedule(sch.id)}
+                    className="p-1.5 text-slate-400 hover:text-rose-500"
+                    title="Eliminar medicamento programado"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {groupedByDay.length === 0 ? (
         <div className="rounded-3xl bg-[#F8FAFC] border border-dashed border-slate-200 p-8 text-center">
@@ -2149,6 +2635,124 @@ function MedicationsView({ medications, patientName, onAdd, onUpdate, onDelete }
               className="w-full py-3.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-sm shadow-md active:scale-95 transition"
             >
               {editingId ? 'Guardar Cambios' : 'Confirmar Suministro'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Modal para programar medicamento con dosis al día y horas */}
+      {showScheduleModal && (
+        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+          <form
+            onSubmit={handleSaveSchedule}
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-slate-900">
+                {editingScheduleId ? 'Editar Horario de Medicamento' : 'Programar Medicamento'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowScheduleModal(false)}
+                className="p-2 rounded-xl bg-slate-100 text-slate-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Medicamento *
+              </label>
+              <input
+                type="text"
+                required
+                value={schName}
+                onChange={(e) => setSchName(e.target.value)}
+                placeholder="Ej. Losartán"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Dosis por toma *
+              </label>
+              <input
+                type="text"
+                required
+                value={schDose}
+                onChange={(e) => setSchDose(e.target.value)}
+                placeholder="Ej. 50 mg (1 tableta)"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1.5">
+                ¿Cuántas dosis al día?
+              </label>
+              <div className="grid grid-cols-6 gap-1.5">
+                {[1, 2, 3, 4, 5, 6].map((cnt) => (
+                  <button
+                    key={cnt}
+                    type="button"
+                    onClick={() => handleDosesCountChange(cnt)}
+                    className={`py-2 rounded-xl text-xs font-extrabold border transition ${
+                      schDosesPerDay === cnt
+                        ? 'bg-[#1C8A9E] border-[#1C8A9E] text-white'
+                        : 'bg-slate-50 border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {cnt}x
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1.5">
+                Horas de cada toma
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                {schTimes.map((t, idx) => (
+                  <div key={idx} className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-2xl px-3 py-2">
+                    <span className="text-[11px] font-bold text-slate-500 shrink-0">
+                      Toma {idx + 1}:
+                    </span>
+                    <input
+                      type="time"
+                      required
+                      value={t}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSchTimes((prev) => prev.map((old, i) => (i === idx ? val : old)));
+                      }}
+                      className="w-full bg-transparent text-sm font-bold text-slate-900 focus:outline-none"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Indicaciones (opcional)
+              </label>
+              <input
+                type="text"
+                value={schNotes}
+                onChange={(e) => setSchNotes(e.target.value)}
+                placeholder="Ej. Tomar con comida"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-3.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-sm shadow-md active:scale-95 transition"
+            >
+              {editingScheduleId ? 'Guardar Horario' : 'Guardar en Agenda'}
             </button>
           </form>
         </div>

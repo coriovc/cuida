@@ -72,6 +72,7 @@ jsonResponse([
     'caregivers' => fetchCollection($pdo, 'caregivers'),
     'liquids' => fetchCollection($pdo, 'liquids'),
     'medications' => fetchCollection($pdo, 'medications'),
+    'medSchedules' => fetchCollection($pdo, 'med_schedules'),
     'exams' => fetchCollection($pdo, 'exams'),
     'shifts' => fetchCollection($pdo, 'shifts'),
     'invoices' => fetchCollection($pdo, 'invoices'),

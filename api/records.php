@@ -15,7 +15,7 @@ $action = $input['action'] ?? '';
 $pdo = getDb();
 
 if ($action === 'reset_all') {
-    $tablesToClear = ['liquids', 'medications', 'exams', 'shifts', 'invoices'];
+    $tablesToClear = ['liquids', 'medications', 'med_schedules', 'exams', 'shifts', 'invoices'];
     foreach ($tablesToClear as $tbl) {
         $pdo->exec("DELETE FROM `{$tbl}`");
     }

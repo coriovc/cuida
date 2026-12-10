@@ -14,6 +14,7 @@ const ALLOWED_COLLECTIONS = [
     'caregivers',
     'liquids',
     'medications',
+    'med_schedules',
     'exams',
     'shifts',
     'invoices',
