@@ -319,40 +319,43 @@ const FileViewerModal = ({ file, onClose }) => {
   if (!file) return null;
   const isPdf = file.type === 'application/pdf';
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex flex-col">
-      <div className="flex items-center justify-between px-5 py-4 bg-slate-900 text-white">
+    <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex flex-col">
+      <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 bg-slate-900 text-white border-b border-white/10">
         <div className="min-w-0 pr-4">
           <p className="text-sm font-semibold truncate">{file.name || 'Documento adjunto'}</p>
-          <p className="text-xs text-slate-400">{isPdf ? 'Documento PDF' : 'Imagen'}</p>
+          <p className="text-xs text-slate-400">{isPdf ? 'Documento PDF completo' : 'Imagen completa'}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <a
             href={file.dataUrl}
-            download={file.name || 'archivo'}
-            className="px-3 py-2 rounded-xl bg-[#1C8A9E] text-white text-xs font-semibold"
+            download={file.name || (isPdf ? 'documento.pdf' : 'imagen.png')}
+            className="px-3.5 py-2 rounded-xl bg-[#1C8A9E] hover:bg-[#177789] text-white text-xs font-bold flex items-center gap-1.5 transition"
           >
+            <Download className="w-3.5 h-3.5" />
             Descargar
           </a>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white"
+            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition"
+            aria-label="Cerrar visor"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
       </div>
-      <div className="flex-1 overflow-auto flex items-center justify-center p-4">
+      <div className="flex-1 overflow-auto flex items-center justify-center p-2 sm:p-4">
         {isPdf ? (
           <iframe
             src={file.dataUrl}
-            title={file.name}
-            className="w-full h-full max-w-2xl rounded-2xl bg-white"
+            title={file.name || 'Documento PDF'}
+            className="w-full h-full min-h-[78vh] max-w-4xl rounded-2xl bg-white shadow-2xl"
           />
         ) : (
           <img
             src={file.dataUrl}
-            alt={file.name}
-            className="max-w-full max-h-full rounded-2xl shadow-2xl object-contain"
+            alt={file.name || 'Imagen adjunta'}
+            className="max-w-full max-h-[85vh] rounded-2xl shadow-2xl object-contain"
           />
         )}
       </div>
@@ -1128,6 +1131,20 @@ export default function App() {
                 shifts: shifts.length,
                 invoices: invoices.length,
               }}
+              medSchedules={medSchedules}
+              onAddSchedule={(data) =>
+                addRecord('med_schedules', data, 'Medicamento programado en la agenda')
+              }
+              onUpdateSchedule={(id, data) =>
+                updateRecord('med_schedules', id, data, 'Horario de medicamento actualizado')
+              }
+              onDeleteSchedule={(id) =>
+                setConfirmModal({
+                  title: 'Eliminar medicamento programado',
+                  message: 'Se quitará este medicamento y sus horarios de la agenda diaria.',
+                  onConfirm: () => deleteRecord('med_schedules', id, 'Medicamento programado eliminado'),
+                })
+              }
               onResetAll={resetAllData}
               onBack={() => setActiveTab('more')}
             />
@@ -2173,16 +2190,21 @@ function MedicationsView({
       timestampKey: `${getTodayStr()}T${getCurrentTimeStr()}`,
     });
 
-  // Sugerencias rápidas basadas en medicamentos ya registrados
+  // Sugerencias rápidas basadas en medicamentos programados y ya registrados
   const recentMedNames = useMemo(() => {
     const map = new Map();
-    medications.forEach((m) => {
-      if (m.name && !map.has(m.name.toLowerCase())) {
-        map.set(m.name.toLowerCase(), { name: m.name, dose: m.dose });
+    medSchedules.forEach((s: any) => {
+      if (s.name && !map.has(s.name.toLowerCase())) {
+        map.set(s.name.toLowerCase(), { name: s.name, dose: s.dose || '', scheduled: true });
       }
     });
-    return Array.from(map.values()).slice(0, 5);
-  }, [medications]);
+    medications.forEach((m: any) => {
+      if (m.name && !map.has(m.name.toLowerCase())) {
+        map.set(m.name.toLowerCase(), { name: m.name, dose: m.dose || '', scheduled: false });
+      }
+    });
+    return Array.from(map.values()).slice(0, 10);
+  }, [medications, medSchedules]);
 
   // Agrupar cronológicamente por día
   const groupedByDay = useMemo(() => {
@@ -2234,36 +2256,40 @@ function MedicationsView({
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-extrabold text-slate-900">Medicamentos</h1>
-          <p className="text-xs text-slate-500 mt-0.5">Horarios diarios y línea de tiempo</p>
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+    <div className="space-y-4 sm:space-y-5">
+      {/* Header adaptado a móvil */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">Medicamentos</h1>
+            <p className="text-xs text-slate-500 mt-0.5">Horarios diarios y línea de tiempo</p>
+          </div>
           <button
             type="button"
             onClick={() => setShowPdfModal(true)}
-            className="px-2.5 py-2.5 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1 hover:bg-slate-200 active:scale-95 transition"
+            className="px-3 py-2 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1.5 hover:bg-slate-200 active:scale-95 transition shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
             PDF
           </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={openScheduleModal}
-            className="px-3 py-2.5 rounded-2xl bg-[#FDF2DC] text-amber-800 font-bold text-xs flex items-center gap-1 active:scale-95 transition"
+            className="w-full py-2.5 px-3 rounded-2xl bg-[#FDF2DC] text-amber-900 font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition"
           >
-            <Bell className="w-3.5 h-3.5" />
-            Planificar
+            <Bell className="w-4 h-4 shrink-0" />
+            <span>Planificar horario</span>
           </button>
           <button
             type="button"
             onClick={openQuickModal}
-            className="px-3 py-2.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-xs flex items-center gap-1 shadow-sm active:scale-95 transition"
+            className="w-full py-2.5 px-3 rounded-2xl bg-[#1C8A9E] text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition"
           >
-            <Plus className="w-4 h-4" />
-            Toma
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>Registrar toma</span>
           </button>
         </div>
       </div>
@@ -2412,7 +2438,7 @@ function MedicationsView({
 
       {/* Medicamentos programados (editar / eliminar pautas) */}
       {medSchedules.length > 0 && (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <p className="text-xs font-extrabold text-slate-500 uppercase tracking-wide">
             Medicamentos Programados
           </p>
@@ -2420,22 +2446,31 @@ function MedicationsView({
             {medSchedules.map((sch: any) => (
               <div
                 key={sch.id}
-                className="p-3.5 rounded-2xl bg-white border border-slate-100 shadow-2xs flex items-center justify-between gap-2"
+                className="p-3.5 rounded-2xl bg-white border border-slate-100 shadow-2xs flex items-start justify-between gap-2"
               >
-                <div className="min-w-0">
-                  <p className="text-xs font-extrabold text-slate-900">
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-extrabold text-slate-900 break-words">
                     {sch.name} <span className="text-[#1C8A9E]">• {sch.dose}</span>
                   </p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    {sch.dosesPerDay || sch.times?.length || 1} dosis/día:{' '}
-                    <strong>{(sch.times || []).join(', ')}</strong>
-                  </p>
+                  <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                    <span className="text-[11px] text-slate-500 mr-1">
+                      {sch.dosesPerDay || sch.times?.length || 1}x/día:
+                    </span>
+                    {(sch.times || []).map((t: string, i: number) => (
+                      <span
+                        key={i}
+                        className="px-2 py-0.5 rounded-lg bg-[#E0F2F7] text-[#1C8A9E] text-[10px] font-extrabold"
+                      >
+                        {t}
+                      </span>
+                    ))}
+                  </div>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-0.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => openEditScheduleModal(sch)}
-                    className="p-1.5 text-slate-400 hover:text-[#1C8A9E]"
+                    className="p-2 rounded-xl text-slate-400 hover:text-[#1C8A9E] hover:bg-slate-50"
                     title="Editar horario"
                   >
                     <Edit3 className="w-4 h-4" />
@@ -2443,7 +2478,7 @@ function MedicationsView({
                   <button
                     type="button"
                     onClick={() => onDeleteSchedule(sch.id)}
-                    className="p-1.5 text-slate-400 hover:text-rose-500"
+                    className="p-2 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50"
                     title="Eliminar medicamento programado"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -2549,23 +2584,54 @@ function MedicationsView({
 
             {recentMedNames.length > 0 && (
               <div>
-                <p className="text-[11px] font-bold text-slate-400 uppercase mb-1.5">
-                  Frecuentes (toca para rellenar)
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {recentMedNames.map((rm) => (
-                    <button
-                      key={rm.name}
-                      type="button"
-                      onClick={() => {
-                        setName(rm.name);
-                        setDose(rm.dose);
-                      }}
-                      className="px-3 py-1.5 rounded-xl bg-[#FDF2DC] text-amber-900 text-xs font-bold"
-                    >
-                      {rm.name} ({rm.dose})
-                    </button>
-                  ))}
+                <div className="flex items-center justify-between mb-2">
+                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">
+                    Frecuentes (desliza y toca)
+                  </p>
+                  <span className="text-[10px] font-semibold text-slate-400">
+                    {recentMedNames.length} disponibles
+                  </span>
+                </div>
+                <div className="flex gap-2.5 overflow-x-auto pb-2 snap-x snap-mandatory -mx-1 px-1">
+                  {recentMedNames.map((rm) => {
+                    const isSelected =
+                      name.trim().toLowerCase() === rm.name.toLowerCase() &&
+                      dose.trim().toLowerCase() === rm.dose.toLowerCase();
+                    return (
+                      <button
+                        key={rm.name}
+                        type="button"
+                        onClick={() => {
+                          setName(rm.name);
+                          setDose(rm.dose);
+                        }}
+                        className={`snap-start shrink-0 w-36 p-2.5 rounded-2xl border text-left transition active:scale-95 ${
+                          isSelected
+                            ? 'bg-[#E0F2F7] border-[#1C8A9E] shadow-xs'
+                            : 'bg-[#FDF2DC]/60 border-amber-200/70 hover:bg-[#FDF2DC]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <span
+                            className={`w-5 h-5 rounded-lg flex items-center justify-center shrink-0 ${
+                              isSelected
+                                ? 'bg-[#1C8A9E] text-white'
+                                : 'bg-amber-200/70 text-amber-900'
+                            }`}
+                          >
+                            <Pill className="w-3 h-3" />
+                          </span>
+                          <span className="text-[10px] font-extrabold uppercase text-slate-500 truncate">
+                            {rm.scheduled ? 'Programado' : 'Frecuente'}
+                          </span>
+                        </div>
+                        <p className="text-xs font-extrabold text-slate-900 truncate">{rm.name}</p>
+                        <p className="text-[11px] font-semibold text-[#1C8A9E] truncate mt-0.5">
+                          {rm.dose || 'Sin dosis'}
+                        </p>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -2598,23 +2664,52 @@ function MedicationsView({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-bold text-slate-600 block mb-1">Fecha</label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 focus-within:border-[#1C8A9E] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#1C8A9E]/15 transition">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wide flex items-center gap-1.5">
+                    <span className="w-5 h-5 rounded-lg bg-[#E0F2F7] text-[#1C8A9E] flex items-center justify-center">
+                      <Calendar className="w-3 h-3" />
+                    </span>
+                    Fecha
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setDate(getTodayStr())}
+                    className="text-[10px] font-bold text-[#1C8A9E] hover:underline"
+                  >
+                    Hoy
+                  </button>
+                </div>
                 <input
                   type="date"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
+                  className="w-full min-w-0 bg-transparent text-sm font-extrabold text-slate-900 focus:outline-none"
                 />
               </div>
-              <div>
-                <label className="text-xs font-bold text-slate-600 block mb-1">Hora</label>
+
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 focus-within:border-[#1C8A9E] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#1C8A9E]/15 transition">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wide flex items-center gap-1.5">
+                    <span className="w-5 h-5 rounded-lg bg-[#FDF2DC] text-amber-800 flex items-center justify-center">
+                      <Clock className="w-3 h-3" />
+                    </span>
+                    Hora
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setTime(getCurrentTimeStr())}
+                    className="text-[10px] font-bold text-[#1C8A9E] hover:underline"
+                  >
+                    Ahora
+                  </button>
+                </div>
                 <input
                   type="time"
                   value={time}
                   onChange={(e) => setTime(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
+                  className="w-full min-w-0 bg-transparent text-sm font-extrabold text-slate-900 focus:outline-none"
                 />
               </div>
             </div>
@@ -2716,9 +2811,13 @@ function MedicationsView({
               </label>
               <div className="grid grid-cols-2 gap-2.5">
                 {schTimes.map((t, idx) => (
-                  <div key={idx} className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-2xl px-3 py-2">
-                    <span className="text-[11px] font-bold text-slate-500 shrink-0">
-                      Toma {idx + 1}:
+                  <div
+                    key={idx}
+                    className="rounded-2xl bg-slate-50 border border-slate-200 px-3 py-2.5 focus-within:border-[#1C8A9E] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#1C8A9E]/15 transition"
+                  >
+                    <span className="text-[10px] font-extrabold text-slate-400 uppercase flex items-center gap-1 mb-1">
+                      <Clock className="w-3 h-3 text-[#1C8A9E]" />
+                      Toma {idx + 1}
                     </span>
                     <input
                       type="time"
@@ -2728,7 +2827,7 @@ function MedicationsView({
                         const val = e.target.value;
                         setSchTimes((prev) => prev.map((old, i) => (i === idx ? val : old)));
                       }}
-                      className="w-full bg-transparent text-sm font-bold text-slate-900 focus:outline-none"
+                      className="w-full min-w-0 bg-transparent text-sm font-extrabold text-slate-900 focus:outline-none"
                     />
                   </div>
                 ))}
@@ -3348,6 +3447,21 @@ function MoreMenuView({
 // ============================================================================
 // 11. MÓDULO C: EXÁMENES MÉDICOS (CHECKLIST + ARCHIVOS)
 // ============================================================================
+const COMMON_EXAMS_LIST = [
+  'Hematología completa',
+  'Perfil lipídico',
+  'Glicemia en ayunas',
+  'Hemoglobina glicosilada (HbA1c)',
+  'Perfil renal (Urea y Creatinina)',
+  'Perfil hepático',
+  'Examen de orina',
+  'Electrolitos séricos',
+  'Perfil tiroideo (TSH)',
+  'Radiografía de tórax',
+  'Electrocardiograma (EKG)',
+  'Ecografía abdominal',
+];
+
 function ExamsView({
   exams,
   patientName,
@@ -3359,28 +3473,59 @@ function ExamsView({
   onViewFile,
   onDelete,
 }: any) {
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [selectedPresetExams, setSelectedPresetExams] = useState<string[]>([]);
   const [newExamName, setNewExamName] = useState('');
   const [newExamNotes, setNewExamNotes] = useState('');
+  const [savingExams, setSavingExams] = useState(false);
   const [filter, setFilter] = useState('all'); // all | pendiente | realizado
   const [editingExam, setEditingExam] = useState<any>(null);
   const [editName, setEditName] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [editStatus, setEditStatus] = useState('pendiente');
   const [showPdfModal, setShowPdfModal] = useState(false);
+  const [showRealizadosCarousel, setShowRealizadosCarousel] = useState(false);
+  const [carouselIndex, setCarouselIndex] = useState(0);
+
+  const togglePresetExam = (examLabel: string) => {
+    setSelectedPresetExams((prev) =>
+      prev.includes(examLabel) ? prev.filter((item) => item !== examLabel) : [...prev, examLabel]
+    );
+  };
+
+  const openAddModal = () => {
+    setSelectedPresetExams([]);
+    setNewExamName('');
+    setNewExamNotes('');
+    setShowAddModal(true);
+  };
 
   const handleAdd = async (e) => {
     e.preventDefault();
-    if (!newExamName.trim()) return;
-    const ok = await onAdd({
-      name: newExamName.trim(),
-      notes: newExamNotes.trim(),
-      status: 'pendiente',
-      date: getTodayStr(),
-      attachment: null,
-    });
-    if (ok) {
+    const examsToCreate = [...selectedPresetExams];
+    if (newExamName.trim() && !examsToCreate.includes(newExamName.trim())) {
+      examsToCreate.push(newExamName.trim());
+    }
+    if (examsToCreate.length === 0) return;
+
+    setSavingExams(true);
+    let allOk = true;
+    for (const examTitle of examsToCreate) {
+      const ok = await onAdd({
+        name: examTitle,
+        notes: newExamNotes.trim(),
+        status: 'pendiente',
+        date: getTodayStr(),
+        attachment: null,
+      });
+      if (!ok) allOk = false;
+    }
+    setSavingExams(false);
+    if (allOk) {
+      setSelectedPresetExams([]);
       setNewExamName('');
       setNewExamNotes('');
+      setShowAddModal(false);
     }
   };
 
@@ -3403,78 +3548,83 @@ function ExamsView({
   };
 
   const filtered = exams.filter((e) => (filter === 'all' ? true : e.status === filter));
+  const realizedWithFiles = useMemo(
+    () => exams.filter((e) => e.status === 'realizado' && e.attachment),
+    [exams]
+  );
+
+  const openRealizadosCarousel = () => {
+    setCarouselIndex(0);
+    setShowRealizadosCarousel(true);
+  };
+
+  const safeCarouselIndex =
+    realizedWithFiles.length > 0 ? Math.min(carouselIndex, realizedWithFiles.length - 1) : 0;
+  const activeCarouselExam = realizedWithFiles[safeCarouselIndex] || null;
 
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             onClick={onBack}
-            className="p-2.5 rounded-2xl bg-slate-100 text-slate-600 active:scale-95"
+            className="p-2.5 rounded-2xl bg-slate-100 text-slate-600 active:scale-95 shrink-0"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
-          <div>
-            <h1 className="text-xl font-extrabold text-slate-900">Exámenes Médicos</h1>
-            <p className="text-xs text-slate-500">Pendientes, realizados y archivo de resultados</p>
+          <div className="min-w-0">
+            <h1 className="text-xl font-extrabold text-slate-900 truncate">Exámenes Médicos</h1>
+            <p className="text-xs text-slate-500 truncate">Pendientes, realizados y resultados</p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowPdfModal(true)}
-          className="px-3 py-2 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1.5 hover:bg-slate-200 active:scale-95 transition shrink-0"
-        >
-          <Download className="w-3.5 h-3.5" />
-          PDF
-        </button>
-      </div>
-
-      {/* Formulario rápido para agregar examen */}
-      <form
-        onSubmit={handleAdd}
-        className="p-4 rounded-3xl bg-[#E0F2F7]/60 space-y-2.5"
-      >
-        <input
-          type="text"
-          value={newExamName}
-          onChange={(e) => setNewExamName(e.target.value)}
-          placeholder="Nuevo examen (ej. Hematología completa)"
-          className="w-full px-4 py-3 rounded-2xl bg-white text-sm font-medium focus:outline-none"
-        />
-        <div className="flex gap-2">
-          <input
-            type="text"
-            value={newExamNotes}
-            onChange={(e) => setNewExamNotes(e.target.value)}
-            placeholder="Nota opcional (ej. En ayunas)"
-            className="flex-1 px-4 py-2.5 rounded-2xl bg-white text-xs focus:outline-none"
-          />
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
-            type="submit"
-            className="px-4 py-2.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-xs shrink-0 active:scale-95"
+            type="button"
+            onClick={() => setShowPdfModal(true)}
+            className="px-2.5 py-2.5 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1 hover:bg-slate-200 active:scale-95 transition"
           >
-            + Agregar
+            <Download className="w-3.5 h-3.5" />
+            PDF
+          </button>
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="px-3 py-2.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-xs flex items-center gap-1 shadow-sm active:scale-95 transition"
+          >
+            <Plus className="w-4 h-4" />
+            Agregar
           </button>
         </div>
-      </form>
+      </div>
 
-      {/* Filtros */}
-      <div className="flex gap-2">
-        {[
-          { id: 'all', label: `Todos (${exams.length})` },
-          { id: 'pendiente', label: 'Pendientes' },
-          { id: 'realizado', label: 'Realizados' },
-        ].map((f) => (
-          <button
-            key={f.id}
-            onClick={() => setFilter(f.id)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold ${
-              filter === f.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
-            }`}
-          >
-            {f.label}
-          </button>
-        ))}
+      {/* Filtros + Botón Realizados (Carrusel de archivos) */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex gap-1.5 flex-wrap">
+          {[
+            { id: 'all', label: `Todos (${exams.length})` },
+            { id: 'pendiente', label: 'Pendientes' },
+            { id: 'realizado', label: 'Realizados' },
+          ].map((f) => (
+            <button
+              key={f.id}
+              onClick={() => setFilter(f.id)}
+              className={`px-3 py-2 rounded-xl text-xs font-bold transition ${
+                filter === f.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={openRealizadosCarousel}
+          className="px-3.5 py-2 rounded-xl bg-[#E1F7E3] text-emerald-800 border border-emerald-200 text-xs font-extrabold flex items-center gap-1.5 active:scale-95 transition shrink-0"
+        >
+          <Eye className="w-3.5 h-3.5" />
+          Realizados ({realizedWithFiles.length})
+        </button>
       </div>
 
       {/* Lista de exámenes */}
@@ -3482,6 +3632,9 @@ function ExamsView({
         <div className="rounded-3xl bg-[#F8FAFC] border border-dashed border-slate-200 p-8 text-center">
           <FileText className="w-8 h-8 text-slate-300 mx-auto mb-2" />
           <p className="text-sm font-bold text-slate-600">No hay exámenes en esta vista</p>
+          <p className="text-xs text-slate-400 mt-1">
+            Usa el botón "+ Agregar" para seleccionar exámenes médicos.
+          </p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -3531,8 +3684,8 @@ function ExamsView({
                 </div>
 
                 {/* Acciones de resultado (Foto / PDF) */}
-                <div className="flex items-center justify-between pt-2 border-t border-slate-50">
-                  <div className="flex items-center gap-2">
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-50 flex-wrap">
+                  <div className="flex items-center gap-2 flex-wrap">
                     {exam.attachment && (
                       <button
                         type="button"
@@ -3581,6 +3734,263 @@ function ExamsView({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Modal para agregar exámenes en forma de check */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+          <form
+            onSubmit={handleAdd}
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-extrabold text-slate-900">Agregar Exámenes</h3>
+                <p className="text-xs text-slate-500">Marca los exámenes que deseas agregar</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddModal(false)}
+                className="p-2 rounded-xl bg-slate-100 text-slate-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <p className="text-[11px] font-bold text-slate-500 uppercase mb-2">
+                Exámenes frecuentes ({selectedPresetExams.length} seleccionados)
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+                {COMMON_EXAMS_LIST.map((examLabel) => {
+                  const checked = selectedPresetExams.includes(examLabel);
+                  return (
+                    <button
+                      key={examLabel}
+                      type="button"
+                      onClick={() => togglePresetExam(examLabel)}
+                      className={`flex items-center gap-2.5 p-3 rounded-2xl border text-left transition active:scale-[0.98] ${
+                        checked
+                          ? 'bg-[#E0F2F7] border-[#1C8A9E] text-slate-900'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span
+                        className={`w-5 h-5 rounded-lg flex items-center justify-center shrink-0 border transition ${
+                          checked
+                            ? 'bg-[#1C8A9E] border-[#1C8A9E] text-white'
+                            : 'bg-white border-slate-300'
+                        }`}
+                      >
+                        {checked && <Check className="w-3.5 h-3.5" />}
+                      </span>
+                      <span className="text-xs font-bold leading-snug">{examLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Otro examen (opcional)
+              </label>
+              <input
+                type="text"
+                value={newExamName}
+                onChange={(e) => setNewExamName(e.target.value)}
+                placeholder="Ej. Resonancia magnética cerebral"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-medium focus:outline-none focus:border-[#1C8A9E]"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Nota o indicación (opcional)
+              </label>
+              <input
+                type="text"
+                value={newExamNotes}
+                onChange={(e) => setNewExamNotes(e.target.value)}
+                placeholder="Ej. En ayunas, llevar orden médica"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-[#1C8A9E]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingExams || (selectedPresetExams.length === 0 && !newExamName.trim())}
+              className="w-full py-3.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-sm shadow-md active:scale-95 transition disabled:opacity-40"
+            >
+              {savingExams
+                ? 'Guardando...'
+                : `Agregar (${selectedPresetExams.length + (newExamName.trim() ? 1 : 0)})`}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Carrusel de Archivos de Exámenes Realizados */}
+      {showRealizadosCarousel && (
+        <div className="fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center">
+          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-lg font-extrabold text-slate-900">Exámenes Realizados</h3>
+                <p className="text-xs text-slate-500">
+                  Toca cualquier foto o PDF para verlo completo y descargarlo
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRealizadosCarousel(false)}
+                className="p-2 rounded-xl bg-slate-100 text-slate-500 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {realizedWithFiles.length === 0 ? (
+              <div className="rounded-3xl bg-slate-50 border border-dashed border-slate-200 p-8 text-center space-y-2">
+                <FileText className="w-9 h-9 text-slate-300 mx-auto" />
+                <p className="text-sm font-bold text-slate-700">
+                  Sin archivos en exámenes realizados
+                </p>
+                <p className="text-xs text-slate-500">
+                  Marca un examen como realizado y adjunta una foto o PDF para explorarlo aquí en carrusel.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3.5">
+                {/* Tarjeta activa del carrusel */}
+                {activeCarouselExam && (
+                  <div className="rounded-3xl bg-slate-50 border border-slate-200 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => onViewFile(activeCarouselExam.attachment)}
+                      className="w-full block text-left group relative focus:outline-none"
+                    >
+                      {activeCarouselExam.attachment.type === 'application/pdf' ? (
+                        <div className="h-64 bg-gradient-to-br from-[#E0F2F7] to-slate-100 flex flex-col items-center justify-center p-4 relative">
+                          <iframe
+                            src={activeCarouselExam.attachment.dataUrl}
+                            title={activeCarouselExam.attachment.name || activeCarouselExam.name}
+                            className="w-full h-full rounded-2xl bg-white pointer-events-none border border-slate-200"
+                          />
+                          <div className="absolute bottom-3 right-3 px-3 py-1.5 rounded-xl bg-slate-900/80 text-white text-[11px] font-bold flex items-center gap-1.5 shadow">
+                            <Eye className="w-3.5 h-3.5" />
+                            Abrir PDF completo
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="h-64 bg-slate-900 flex items-center justify-center relative overflow-hidden">
+                          <img
+                            src={activeCarouselExam.attachment.dataUrl}
+                            alt={activeCarouselExam.attachment.name || activeCarouselExam.name}
+                            className="w-full h-full object-contain"
+                          />
+                          <div className="absolute bottom-3 right-3 px-3 py-1.5 rounded-xl bg-slate-900/80 text-white text-[11px] font-bold flex items-center gap-1.5 shadow">
+                            <Eye className="w-3.5 h-3.5" />
+                            Ver imagen completa
+                          </div>
+                        </div>
+                      )}
+                    </button>
+
+                    <div className="p-3.5 bg-white flex items-center justify-between gap-2 border-t border-slate-100">
+                      <div className="min-w-0">
+                        <p className="text-sm font-extrabold text-slate-900 truncate">
+                          {activeCarouselExam.name}
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {activeCarouselExam.attachment.name || 'Archivo adjunto'} •{' '}
+                          {(activeCarouselExam.date || activeCarouselExam.createdAt || '').slice(0, 10)}
+                        </p>
+                      </div>
+                      <a
+                        href={activeCarouselExam.attachment.dataUrl}
+                        download={
+                          activeCarouselExam.attachment.name ||
+                          `${activeCarouselExam.name || 'examen'}`
+                        }
+                        className="px-3 py-2 rounded-xl bg-[#1C8A9E] text-white text-xs font-bold flex items-center gap-1 shrink-0"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Descargar
+                      </a>
+                    </div>
+                  </div>
+                )}
+
+                {/* Controles del carrusel */}
+                {realizedWithFiles.length > 1 && (
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCarouselIndex((prev) =>
+                          prev <= 0 ? realizedWithFiles.length - 1 : prev - 1
+                        )
+                      }
+                      className="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1 active:scale-95"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                      Anterior
+                    </button>
+                    <span className="text-xs font-extrabold text-slate-600">
+                      {safeCarouselIndex + 1} / {realizedWithFiles.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCarouselIndex((prev) =>
+                          prev >= realizedWithFiles.length - 1 ? 0 : prev + 1
+                        )
+                      }
+                      className="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1 active:scale-95"
+                    >
+                      Siguiente
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
+                {/* Miniaturas deslizables del carrusel */}
+                <div className="flex gap-2 overflow-x-auto pb-1 snap-x">
+                  {realizedWithFiles.map((item, idx) => {
+                    const isActive = idx === safeCarouselIndex;
+                    const isPdf = item.attachment?.type === 'application/pdf';
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setCarouselIndex(idx)}
+                        className={`snap-start shrink-0 w-24 p-2 rounded-2xl border text-left transition ${
+                          isActive
+                            ? 'border-[#1C8A9E] bg-[#E0F2F7]/60'
+                            : 'border-slate-200 bg-white'
+                        }`}
+                      >
+                        <div className="h-12 rounded-xl bg-slate-100 overflow-hidden flex items-center justify-center mb-1">
+                          {isPdf ? (
+                            <FileText className="w-6 h-6 text-[#1C8A9E]" />
+                          ) : (
+                            <img
+                              src={item.attachment.dataUrl}
+                              alt={item.name}
+                              className="w-full h-full object-cover"
+                            />
+                          )}
+                        </div>
+                        <p className="text-[10px] font-bold text-slate-800 truncate">{item.name}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -4347,11 +4757,92 @@ function CaregiversManager({ caregivers, activeCaregiver, onAdd, onUpdate, onDel
   );
 }
 
-function SettingsView({ dataCounts, onResetAll, onBack }) {
+function SettingsView({
+  dataCounts,
+  medSchedules = [],
+  onAddSchedule,
+  onUpdateSchedule,
+  onDeleteSchedule,
+  onResetAll,
+  onBack,
+}: any) {
   const [step, setStep] = useState(0); // 0: inicial | 1: segunda advertencia | 2: confirmación escrita
   const [acceptedRisk, setAcceptedRisk] = useState(false);
   const [confirmWord, setConfirmWord] = useState('');
   const [resetting, setResetting] = useState(false);
+
+  // Programar medicamentos desde Configuración
+  const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
+  const [schName, setSchName] = useState('');
+  const [schDose, setSchDose] = useState('');
+  const [schDosesPerDay, setSchDosesPerDay] = useState(2);
+  const [schTimes, setSchTimes] = useState<string[]>(['08:00', '20:00']);
+  const [schNotes, setSchNotes] = useState('');
+
+  const getDefaultTimes = (count: number): string[] => {
+    const presets: Record<number, string[]> = {
+      1: ['08:00'],
+      2: ['08:00', '20:00'],
+      3: ['08:00', '14:00', '20:00'],
+      4: ['06:00', '12:00', '18:00', '23:00'],
+      5: ['06:00', '10:00', '14:00', '18:00', '22:00'],
+      6: ['00:00', '04:00', '08:00', '12:00', '16:00', '20:00'],
+    };
+    return (
+      presets[count] ||
+      Array.from({ length: count }, (_, i) => `${String((8 + i * 3) % 24).padStart(2, '0')}:00`)
+    );
+  };
+
+  const handleDosesCountChange = (count: number) => {
+    setSchDosesPerDay(count);
+    setSchTimes((prev) => {
+      const defaults = getDefaultTimes(count);
+      return defaults.map((def, idx) => prev[idx] || def);
+    });
+  };
+
+  const openScheduleModal = () => {
+    setEditingScheduleId(null);
+    setSchName('');
+    setSchDose('');
+    setSchDosesPerDay(2);
+    setSchTimes(['08:00', '20:00']);
+    setSchNotes('');
+    setShowScheduleModal(true);
+  };
+
+  const openEditScheduleModal = (sch: any) => {
+    const times = Array.isArray(sch.times) && sch.times.length > 0 ? sch.times : ['08:00'];
+    setEditingScheduleId(sch.id);
+    setSchName(sch.name || '');
+    setSchDose(sch.dose || '');
+    setSchDosesPerDay(times.length);
+    setSchTimes(times);
+    setSchNotes(sch.notes || '');
+    setShowScheduleModal(true);
+  };
+
+  const handleSaveSchedule = async (e: any) => {
+    e.preventDefault();
+    if (!schName.trim() || !schDose.trim()) return;
+    const cleanTimes = [...schTimes].filter(Boolean).sort();
+    const payload = {
+      name: schName.trim(),
+      dose: schDose.trim(),
+      dosesPerDay: cleanTimes.length,
+      times: cleanTimes,
+      notes: schNotes.trim(),
+    };
+    const ok = editingScheduleId
+      ? await onUpdateSchedule(editingScheduleId, payload)
+      : await onAddSchedule(payload);
+    if (ok) {
+      setShowScheduleModal(false);
+      setEditingScheduleId(null);
+    }
+  };
 
   const totalRecords =
     dataCounts.liquids +
@@ -4382,9 +4873,212 @@ function SettingsView({ dataCounts, onResetAll, onBack }) {
         </button>
         <div>
           <h1 className="text-xl font-extrabold text-slate-900">Configuración</h1>
-          <p className="text-xs text-slate-500">Estado de la base de datos y reinicio</p>
+          <p className="text-xs text-slate-500">Medicamentos programados, datos y reinicio</p>
         </div>
       </div>
+
+      {/* Sección Programar Medicamentos (sincronizada con la pestaña Medicamentos) */}
+      <div className="p-4 rounded-3xl bg-white border border-slate-100 shadow-2xs space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold text-slate-500 uppercase flex items-center gap-1.5">
+              <Pill className="w-3.5 h-3.5 text-[#1C8A9E]" />
+              Programar medicamentos
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Los medicamentos programados aquí aparecerán automáticamente en Medicamentos.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={openScheduleModal}
+            className="px-3 py-2 rounded-2xl bg-[#1C8A9E] text-white text-xs font-bold flex items-center gap-1 shrink-0 active:scale-95 transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Programar
+          </button>
+        </div>
+
+        {medSchedules.length === 0 ? (
+          <div className="p-4 rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-center">
+            <p className="text-xs font-bold text-slate-600">No hay medicamentos programados</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Toca "+ Programar" para definir dosis y horarios diarios.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {medSchedules.map((sch: any) => (
+              <div
+                key={sch.id}
+                className="p-3 rounded-2xl bg-slate-50 border border-slate-100 flex items-start justify-between gap-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-extrabold text-slate-900 break-words">
+                    {sch.name} <span className="text-[#1C8A9E]">• {sch.dose}</span>
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1 mt-1">
+                    <span className="text-[10px] font-bold text-slate-500 mr-1">
+                      {sch.dosesPerDay || sch.times?.length || 1}x/día:
+                    </span>
+                    {(sch.times || []).map((t: string, i: number) => (
+                      <span
+                        key={i}
+                        className="px-2 py-0.5 rounded-lg bg-[#E0F2F7] text-[#1C8A9E] text-[10px] font-extrabold"
+                      >
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                  {sch.notes && (
+                    <p className="text-[11px] text-slate-500 mt-1">{sch.notes}</p>
+                  )}
+                </div>
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditScheduleModal(sch)}
+                    className="p-1.5 rounded-xl text-slate-400 hover:text-[#1C8A9E]"
+                    title="Editar horario"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteSchedule(sch.id)}
+                    className="p-1.5 rounded-xl text-slate-400 hover:text-rose-500"
+                    title="Eliminar medicamento programado"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Modal para programar medicamento desde Configuración */}
+      {showScheduleModal && (
+        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+          <form
+            onSubmit={handleSaveSchedule}
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-slate-900">
+                {editingScheduleId ? 'Editar Horario de Medicamento' : 'Programar Medicamento'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowScheduleModal(false)}
+                className="p-2 rounded-xl bg-slate-100 text-slate-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Medicamento *
+              </label>
+              <input
+                type="text"
+                required
+                value={schName}
+                onChange={(e) => setSchName(e.target.value)}
+                placeholder="Ej. Losartán"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Dosis por toma *
+              </label>
+              <input
+                type="text"
+                required
+                value={schDose}
+                onChange={(e) => setSchDose(e.target.value)}
+                placeholder="Ej. 50 mg (1 tableta)"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1.5">
+                ¿Cuántas dosis al día?
+              </label>
+              <div className="grid grid-cols-6 gap-1.5">
+                {[1, 2, 3, 4, 5, 6].map((cnt) => (
+                  <button
+                    key={cnt}
+                    type="button"
+                    onClick={() => handleDosesCountChange(cnt)}
+                    className={`py-2 rounded-xl text-xs font-extrabold border transition ${
+                      schDosesPerDay === cnt
+                        ? 'bg-[#1C8A9E] border-[#1C8A9E] text-white'
+                        : 'bg-slate-50 border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {cnt}x
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1.5">
+                Horas de cada toma
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                {schTimes.map((t, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-2xl bg-slate-50 border border-slate-200 px-3 py-2.5 focus-within:border-[#1C8A9E] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#1C8A9E]/15 transition"
+                  >
+                    <span className="text-[10px] font-extrabold text-slate-400 uppercase flex items-center gap-1 mb-1">
+                      <Clock className="w-3 h-3 text-[#1C8A9E]" />
+                      Toma {idx + 1}
+                    </span>
+                    <input
+                      type="time"
+                      required
+                      value={t}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSchTimes((prev) => prev.map((old, i) => (i === idx ? val : old)));
+                      }}
+                      className="w-full min-w-0 bg-transparent text-sm font-extrabold text-slate-900 focus:outline-none"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Indicaciones (opcional)
+              </label>
+              <input
+                type="text"
+                value={schNotes}
+                onChange={(e) => setSchNotes(e.target.value)}
+                placeholder="Ej. Tomar con comida"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-3.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-sm shadow-md active:scale-95 transition"
+            >
+              {editingScheduleId ? 'Guardar Horario' : 'Guardar y Enviar a Medicamentos'}
+            </button>
+          </form>
+        </div>
+      )}
 
       {/* Resumen actual en MySQL */}
       <div className="p-4 rounded-3xl bg-white border border-slate-100 shadow-2xs space-y-2">
