@@ -1705,6 +1705,7 @@ function LiquidsView({ liquids, todayFluidStats, patientName, onAdd, onUpdate, o
   const [time, setTime] = useState(getCurrentTimeStr());
   const [notes, setNotes] = useState('');
   const [filter, setFilter] = useState('all'); // all | ingesta | drenaje
+  const [balancePeriod, setBalancePeriod] = useState<'day' | 'week' | 'month'>('day');
   const [showPdfModal, setShowPdfModal] = useState(false);
 
   const openModal = (type) => {
@@ -1754,14 +1755,60 @@ function LiquidsView({ liquids, todayFluidStats, patientName, onAdd, onUpdate, o
     }
   };
 
-  const filtered = liquids.filter((l) => (filter === 'all' ? true : l.category === filter));
+  const periodInfo = useMemo(() => {
+    const today = getTodayStr();
+    if (balancePeriod === 'day') {
+      return {
+        start: today,
+        end: today,
+        shortLabel: 'hoy',
+        rangeLabel: `Hoy (${today})`,
+      };
+    }
+    if (balancePeriod === 'week') {
+      const { start, end } = getPeriodRange('weekly');
+      return {
+        start,
+        end,
+        shortLabel: 'semana',
+        rangeLabel: `Últimos 7 días (${start} al ${end})`,
+      };
+    }
+    const now = new Date();
+    const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+    return {
+      start: monthStart,
+      end: today,
+      shortLabel: 'mes',
+      rangeLabel: `Este mes (${monthStart} al ${today})`,
+    };
+  }, [balancePeriod]);
+
+  const periodLiquids = useMemo(
+    () => filterByDateRange(liquids, periodInfo.start, periodInfo.end),
+    [liquids, periodInfo.start, periodInfo.end]
+  );
+
+  const periodFluidStats = useMemo(() => {
+    if (balancePeriod === 'day' && todayFluidStats) return todayFluidStats;
+    let intake = 0;
+    let output = 0;
+    periodLiquids.forEach((l: any) => {
+      const amt = Number(l.amountMl) || 0;
+      if (l.category === 'ingesta') intake += amt;
+      else output += amt;
+    });
+    return { intake, output, balance: intake - output };
+  }, [balancePeriod, todayFluidStats, periodLiquids]);
+
+  const filtered = periodLiquids.filter((l: any) => (filter === 'all' ? true : l.category === filter));
 
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-2">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900">Balance Hídrico</h1>
-          <p className="text-xs text-slate-500 mt-0.5">Control diario de ingesta y drenaje en ml</p>
+          <p className="text-xs text-slate-500 mt-0.5">Control de ingesta y drenaje en ml</p>
         </div>
         <button
           type="button"
@@ -1773,22 +1820,49 @@ function LiquidsView({ liquids, todayFluidStats, patientName, onAdd, onUpdate, o
         </button>
       </div>
 
-      {/* Resumen diario superior */}
+      {/* Selector de período: Día / Semana / Mes */}
+      <div className="space-y-2">
+        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-100">
+          {[
+            { id: 'day', label: 'Día' },
+            { id: 'week', label: 'Semana' },
+            { id: 'month', label: 'Mes' },
+          ].map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => setBalancePeriod(p.id as 'day' | 'week' | 'month')}
+              className={`py-2 rounded-xl text-xs font-extrabold transition-all duration-200 ${
+                balancePeriod === p.id
+                  ? 'bg-white text-[#1C8A9E] shadow-xs'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-[11px] font-semibold text-slate-400 text-center">
+          {periodInfo.rangeLabel}
+        </p>
+      </div>
+
+      {/* Resumen superior según período */}
       <div className="grid grid-cols-3 gap-2.5">
-        <div className="rounded-3xl bg-[#E0F2F7] p-3.5 text-center">
-          <p className="text-[11px] font-semibold text-slate-600">Ingerido hoy</p>
-          <p className="text-xl font-extrabold text-[#1C8A9E] mt-1">{todayFluidStats.intake}</p>
+        <div className="rounded-3xl bg-[#E0F2F7] p-3.5 text-center transition-all">
+          <p className="text-[11px] font-semibold text-slate-600">Ingerido ({periodInfo.shortLabel})</p>
+          <p className="text-xl font-extrabold text-[#1C8A9E] mt-1">{periodFluidStats.intake}</p>
           <p className="text-[10px] font-bold text-slate-500">ml</p>
         </div>
-        <div className="rounded-3xl bg-[#FDF2DC] p-3.5 text-center">
-          <p className="text-[11px] font-semibold text-slate-600">Drenado hoy</p>
-          <p className="text-xl font-extrabold text-amber-700 mt-1">{todayFluidStats.output}</p>
+        <div className="rounded-3xl bg-[#FDF2DC] p-3.5 text-center transition-all">
+          <p className="text-[11px] font-semibold text-slate-600">Drenado ({periodInfo.shortLabel})</p>
+          <p className="text-xl font-extrabold text-amber-700 mt-1">{periodFluidStats.output}</p>
           <p className="text-[10px] font-bold text-slate-500">ml</p>
         </div>
-        <div className="rounded-3xl bg-[#E1F7E3] p-3.5 text-center">
+        <div className="rounded-3xl bg-[#E1F7E3] p-3.5 text-center transition-all">
           <p className="text-[11px] font-semibold text-slate-600">Balance</p>
           <p className="text-xl font-extrabold text-emerald-700 mt-1">
-            {todayFluidStats.balance > 0 ? `+${todayFluidStats.balance}` : todayFluidStats.balance}
+            {periodFluidStats.balance > 0 ? `+${periodFluidStats.balance}` : periodFluidStats.balance}
           </p>
           <p className="text-[10px] font-bold text-slate-500">ml</p>
         </div>
