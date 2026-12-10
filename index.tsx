@@ -113,9 +113,9 @@ const LIQUID_TYPES = [
 ];
 
 const SHIFT_SLOTS = [
-  { id: 'manana', label: 'Mañana', range: '07:00 - 14:00', bg: '#E0F2F7', accent: '#1C8A9E' },
-  { id: 'tarde', label: 'Tarde', range: '14:00 - 21:00', bg: '#FDF2DC', accent: '#D97706' },
-  { id: 'noche', label: 'Noche', range: '21:00 - 07:00', bg: '#EFE4F7', accent: '#7C3AED' },
+  { id: 'manana', label: 'Mañana', range: '7:00 AM - 2:00 PM', bg: '#E0F2F7', accent: '#1C8A9E' },
+  { id: 'tarde', label: 'Tarde', range: '2:00 PM - 9:00 PM', bg: '#FDF2DC', accent: '#D97706' },
+  { id: 'noche', label: 'Noche', range: '9:00 PM - 7:00 AM', bg: '#EFE4F7', accent: '#7C3AED' },
 ];
 
 const EXPENSE_CATEGORIES = [
@@ -138,13 +138,100 @@ const getCurrentTimeStr = () => {
   return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 };
 
+const formatTime12h = (timeStr?: string): string => {
+  if (!timeStr) return '';
+  const raw = String(timeStr).trim();
+  if (/\b(am|pm)\b/i.test(raw)) return raw.toUpperCase();
+  const match = raw.match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return raw;
+  const h24 = Number(match[1]);
+  const mins = match[2];
+  if (Number.isNaN(h24)) return raw;
+  const period = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${mins} ${period}`;
+};
+
+const formatTimeRange12h = (rangeStr?: string): string => {
+  if (!rangeStr) return '';
+  if (/\b(am|pm)\b/i.test(rangeStr)) return rangeStr;
+  return String(rangeStr).replace(/\b(\d{1,2}:\d{2})\b/g, (m) => formatTime12h(m));
+};
+
+const Time12hInput = ({
+  value,
+  onChange,
+  compact = false,
+}: {
+  value: string;
+  onChange: (val: string) => void;
+  compact?: boolean;
+}) => {
+  const match = String(value || '08:00').match(/^(\d{1,2}):(\d{2})/);
+  const h24 = match ? Math.min(23, Math.max(0, Number(match[1]))) : 8;
+  const mins = match ? match[2] : '00';
+  const period: 'AM' | 'PM' = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+
+  const emit = (nextH12: number, nextMin: string, nextPeriod: 'AM' | 'PM') => {
+    let nextH24 = nextH12 % 12;
+    if (nextPeriod === 'PM') nextH24 += 12;
+    onChange(`${String(nextH24).padStart(2, '0')}:${nextMin}`);
+  };
+
+  return (
+    <div className="flex items-center gap-1 w-full min-w-0">
+      <select
+        aria-label="Hora"
+        value={h12}
+        onChange={(e) => emit(Number(e.target.value), mins, period)}
+        className={`bg-transparent font-extrabold text-slate-900 focus:outline-none cursor-pointer ${
+          compact ? 'text-xs' : 'text-sm'
+        }`}
+      >
+        {[12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((h) => (
+          <option key={h} value={h}>
+            {h}
+          </option>
+        ))}
+      </select>
+      <span className="font-extrabold text-slate-400">:</span>
+      <select
+        aria-label="Minutos"
+        value={mins}
+        onChange={(e) => emit(h12, e.target.value, period)}
+        className={`bg-transparent font-extrabold text-slate-900 focus:outline-none cursor-pointer ${
+          compact ? 'text-xs' : 'text-sm'
+        }`}
+      >
+        {Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0')).map((m) => (
+          <option key={m} value={m}>
+            {m}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        onClick={() => emit(h12, mins, period === 'AM' ? 'PM' : 'AM')}
+        className={`ml-auto px-2 py-1 rounded-lg font-extrabold shrink-0 transition active:scale-95 ${
+          period === 'AM'
+            ? 'bg-[#E0F2F7] text-[#1C8A9E]'
+            : 'bg-[#FDF2DC] text-amber-800'
+        } ${compact ? 'text-[10px]' : 'text-[11px]'}`}
+      >
+        {period}
+      </button>
+    </div>
+  );
+};
+
 const formatAuditTime = (isoString) => {
   if (!isoString) return '';
   try {
     const d = new Date(isoString);
     const today = getTodayStr();
     const dStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const time = d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+    const time = d.toLocaleTimeString('es-ES', { hour: 'numeric', minute: '2-digit', hour12: true });
     if (dStr === today) return `Hoy • ${time}`;
     const dayMonth = d.toLocaleDateString('es-ES', { day: '2-digit', month: 'short' });
     return `${dayMonth} • ${time}`;
@@ -264,7 +351,7 @@ const Toast = ({ toast, onClose }) => {
   if (!toast) return null;
   const isError = toast.type === 'error';
   return (
-    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-sm modal-sheet-enter">
+    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] w-[92%] max-w-sm modal-sheet-enter">
       <div
         className={`flex items-center gap-3 px-4 py-3 rounded-2xl shadow-lg border ${
           isError
@@ -289,7 +376,7 @@ const Toast = ({ toast, onClose }) => {
 const ConfirmModal = ({ config, onCancel }) => {
   if (!config) return null;
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 modal-backdrop-enter">
+    <div className="fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 modal-backdrop-enter">
       <div className="bg-white rounded-3xl p-6 w-full max-w-xs shadow-2xl border border-slate-100 modal-sheet-enter">
         <h3 className="text-lg font-bold text-slate-900 mb-2">{config.title}</h3>
         <p className="text-sm text-slate-500 mb-6 leading-relaxed">{config.message}</p>
@@ -319,7 +406,7 @@ const FileViewerModal = ({ file, onClose }) => {
   if (!file) return null;
   const isPdf = file.type === 'application/pdf';
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex flex-col modal-backdrop-enter">
+    <div className="fixed inset-0 z-[60] bg-slate-950/90 backdrop-blur-sm flex flex-col modal-backdrop-enter">
       <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 bg-slate-900 text-white border-b border-white/10">
         <div className="min-w-0 pr-4">
           <p className="text-sm font-semibold truncate">{file.name || 'Documento adjunto'}</p>
@@ -547,6 +634,7 @@ export default function App() {
   const [confirmModal, setConfirmModal] = useState(null);
   const [viewingFile, setViewingFile] = useState(null);
   const [globalSearch, setGlobalSearch] = useState('');
+  const [showQuickDockMenu, setShowQuickDockMenu] = useState(false);
 
   const mainScrollRef = useRef<HTMLElement | null>(null);
   const syncErrorShownRef = useRef(false);
@@ -576,6 +664,7 @@ export default function App() {
       setNavDirection('fade');
     }
     setActiveTab(nextTab);
+    setShowQuickDockMenu(false);
     if (mainScrollRef.current) {
       mainScrollRef.current.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     }
@@ -715,10 +804,10 @@ export default function App() {
       notifiedMedsRef.current.add(notifKey);
       const minsLabel =
         item.diffMins > 0
-          ? `En ${item.diffMins} min (${item.timeStr})`
+          ? `En ${item.diffMins} min (${formatTime12h(item.timeStr)})`
           : item.diffMins === 0
-          ? `¡Es ahora (${item.timeStr})!`
-          : `Hace ${Math.abs(item.diffMins)} min (${item.timeStr})`;
+          ? `¡Es ahora (${formatTime12h(item.timeStr)})!`
+          : `Hace ${Math.abs(item.diffMins)} min (${formatTime12h(item.timeStr)})`;
       try {
         new Notification(`💊 Medicamento próximo: ${item.name}`, {
           body: `${item.dose} • ${minsLabel}`,
@@ -926,7 +1015,7 @@ export default function App() {
         <FileViewerModal file={viewingFile} onClose={() => setViewingFile(null)} />
 
         {/* Contenido Principal con transición suave y direccional */}
-        <main ref={mainScrollRef} className="flex-1 overflow-y-auto overflow-x-hidden pb-28 px-5 pt-6">
+        <main ref={mainScrollRef} className="flex-1 overflow-y-auto overflow-x-hidden pb-44 px-5 pt-6">
           <div
             key={activeTab}
             className={
@@ -953,7 +1042,7 @@ export default function App() {
                     dose: item.dose,
                     date: getTodayStr(),
                     time: getCurrentTimeStr(),
-                    notes: item.notes || `Toma programada (${item.timeStr})`,
+                    notes: item.notes || `Toma programada (${formatTime12h(item.timeStr)})`,
                     scheduleId: item.scheduleId,
                     scheduledTime: item.timeStr,
                     timestampKey: `${getTodayStr()}T${getCurrentTimeStr()}`,
@@ -1193,50 +1282,180 @@ export default function App() {
           </div>
         </main>
 
-        {/* Barra de Navegación Inferior (Bottom Navigation estilo imagen de referencia) */}
-        <nav className="fixed sm:absolute bottom-0 left-0 right-0 max-w-md mx-auto bg-white/95 backdrop-blur-md border-t border-slate-100 px-3 py-2.5 flex items-center justify-around z-30">
-          {[
-            { id: 'home', label: 'Inicio', icon: Home },
-            { id: 'liquids', label: 'Líquidos', icon: Droplets },
-            { id: 'meds', label: 'Meds', icon: Pill },
-            { id: 'shifts', label: 'Turnos', icon: Calendar },
-            { id: 'more', label: 'Más', icon: LayoutGrid },
-          ].map((item) => {
-            const Icon = item.icon;
-            const isActive =
-              activeTab === item.id || (item.id === 'more' && isSubScreen);
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigateToTab(item.id)}
-                className={`flex flex-col items-center justify-center py-1 px-3 rounded-2xl transition-all duration-300 ease-out active:scale-95 ${
-                  isActive ? 'text-[#1C8A9E]' : 'text-[#8A94A6] hover:text-slate-600'
-                }`}
-              >
-                <div
-                  className={`relative p-1.5 rounded-xl transition-all duration-300 ease-out ${
-                    isActive ? 'bg-[#E0F2F7]/85 scale-105' : 'bg-transparent scale-100'
-                  }`}
-                >
-                  <Icon className="w-5 h-5" strokeWidth={isActive ? 2.4 : 1.9} />
-                  {item.id === 'meds' && upcomingMedAlerts.length > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-extrabold flex items-center justify-center">
-                      {upcomingMedAlerts.length}
+        {/* Barra de Navegación Inferior Flotante (estilo buscador + botón central +) */}
+        <div className="fixed sm:absolute bottom-3.5 left-3.5 right-3.5 max-w-[420px] mx-auto z-30 space-y-2">
+          {/* Menú rápido del botón central + */}
+          {showQuickDockMenu && (
+            <div className="rounded-3xl bg-white/95 backdrop-blur-xl border border-slate-200/80 shadow-xl p-3 grid grid-cols-2 gap-2 modal-sheet-enter">
+              {[
+                { label: 'Medicamento', sub: 'Registrar toma', icon: Pill, tab: 'meds', bg: 'bg-[#FDF2DC]', color: 'text-amber-800' },
+                { label: 'Líquidos', sub: 'Ingesta / drenaje', icon: Droplets, tab: 'liquids', bg: 'bg-[#E0F2F7]', color: 'text-[#1C8A9E]' },
+                { label: 'Examen', sub: 'Agregar estudio', icon: ClipboardList, tab: 'exams', bg: 'bg-[#E1F7E3]', color: 'text-emerald-700' },
+                { label: 'Turnos', sub: 'Cuidado familiar', icon: Calendar, tab: 'shifts', bg: 'bg-[#EFE4F7]', color: 'text-violet-700' },
+              ].map((act) => {
+                const ActIcon = act.icon;
+                return (
+                  <button
+                    key={act.tab}
+                    type="button"
+                    onClick={() => navigateToTab(act.tab)}
+                    className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-slate-50 hover:bg-slate-100 text-left transition active:scale-95"
+                  >
+                    <span className={`w-9 h-9 rounded-xl ${act.bg} ${act.color} flex items-center justify-center shrink-0`}>
+                      <ActIcon className="w-4 h-4" />
                     </span>
-                  )}
-                </div>
-                <span
-                  className={`text-[11px] mt-0.5 ${
-                    isActive ? 'font-bold text-[#1C8A9E]' : 'font-medium'
-                  }`}
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-slate-900 truncate">{act.label}</p>
+                      <p className="text-[10px] text-slate-500 truncate">{act.sub}</p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Resultados rápidos si se busca desde otra pestaña */}
+          {globalSearch.trim() !== '' && activeTab !== 'home' && (
+            <div className="rounded-3xl bg-white/95 backdrop-blur-xl border border-slate-200/80 shadow-xl p-3 max-h-48 overflow-y-auto space-y-1.5 modal-sheet-enter">
+              <p className="text-[10px] font-extrabold uppercase text-slate-400 px-1">
+                Resultados rápidos
+              </p>
+              {medications
+                .filter((m: any) =>
+                  `${m.name} ${m.dose}`.toLowerCase().includes(globalSearch.toLowerCase())
+                )
+                .slice(0, 3)
+                .map((m: any) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setGlobalSearch('');
+                      navigateToTab('meds');
+                    }}
+                    className="w-full flex items-center justify-between p-2 rounded-xl bg-slate-50 hover:bg-[#E0F2F7]/50 text-left text-xs"
+                  >
+                    <span className="font-bold text-slate-800 truncate">💊 {m.name}</span>
+                    <span className="text-[11px] font-semibold text-[#1C8A9E] shrink-0 ml-2">{m.dose}</span>
+                  </button>
+                ))}
+              {exams
+                .filter((ex: any) =>
+                  `${ex.name} ${ex.notes || ''}`.toLowerCase().includes(globalSearch.toLowerCase())
+                )
+                .slice(0, 3)
+                .map((ex: any) => (
+                  <button
+                    key={ex.id}
+                    type="button"
+                    onClick={() => {
+                      setGlobalSearch('');
+                      navigateToTab('exams');
+                    }}
+                    className="w-full flex items-center justify-between p-2 rounded-xl bg-slate-50 hover:bg-[#E0F2F7]/50 text-left text-xs"
+                  >
+                    <span className="font-bold text-slate-800 truncate">📋 {ex.name}</span>
+                    <span className="text-[10px] font-bold uppercase text-slate-500 shrink-0 ml-2">{ex.status}</span>
+                  </button>
+                ))}
+            </div>
+          )}
+
+          <nav className="rounded-[32px] bg-[#F8FAFB]/95 backdrop-blur-xl border border-white shadow-[0_14px_36px_-8px_rgba(15,23,42,0.16)] px-3.5 pt-3 pb-2.5 space-y-2.5">
+            {/* Buscador superior dentro de la barra flotante */}
+            <div className="flex items-center gap-2 rounded-full bg-[#EFF2F5] border border-slate-200/70 px-3.5 py-2 focus-within:border-[#1C8A9E]/50 focus-within:bg-white transition">
+              <Search className="w-4 h-4 text-slate-400 shrink-0" />
+              <input
+                type="text"
+                value={globalSearch}
+                onChange={(e) => setGlobalSearch(e.target.value)}
+                placeholder="Buscar medicamentos, exámenes..."
+                className="w-full bg-transparent text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none"
+              />
+              {globalSearch && (
+                <button
+                  type="button"
+                  onClick={() => setGlobalSearch('')}
+                  className="p-0.5 rounded-full text-slate-400 hover:text-slate-600"
                 >
-                  {item.label}
-                </span>
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* Fila de navegación con botón central + */}
+            <div className="flex items-center justify-between px-1">
+              {[
+                { id: 'home', label: 'Inicio', icon: Home },
+                { id: 'liquids', label: 'Líquidos', icon: Droplets },
+              ].map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => navigateToTab(item.id)}
+                    className={`flex flex-col items-center justify-center py-0.5 px-2.5 rounded-2xl transition-all duration-200 active:scale-95 ${
+                      isActive ? 'text-slate-900' : 'text-slate-400 hover:text-slate-600'
+                    }`}
+                  >
+                    <Icon className="w-5 h-5" strokeWidth={isActive ? 2.5 : 1.9} />
+                    <span className={`text-[11px] mt-1 ${isActive ? 'font-bold text-slate-900' : 'font-medium'}`}>
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {/* Botón central + estilo píldora luminosa */}
+              <button
+                type="button"
+                onClick={() => setShowQuickDockMenu((prev) => !prev)}
+                aria-label="Acciones rápidas"
+                className="w-16 h-11 rounded-full bg-[radial-gradient(circle_at_center,#E2FBD7_0%,#BDF26B_58%,#9CE34F_100%)] text-slate-900 shadow-[0_6px_20px_-4px_rgba(163,230,53,0.75)] border border-white/80 flex items-center justify-center transition-all duration-200 active:scale-95 hover:brightness-105"
+              >
+                <Plus
+                  className={`w-6 h-6 transition-transform duration-200 ${
+                    showQuickDockMenu ? 'rotate-45' : 'rotate-0'
+                  }`}
+                  strokeWidth={2.2}
+                />
               </button>
-            );
-          })}
-        </nav>
+
+              {[
+                { id: 'meds', label: 'Meds', icon: Pill },
+                { id: 'more', label: 'Más', icon: LayoutGrid },
+              ].map((item) => {
+                const Icon = item.icon;
+                const isActive =
+                  activeTab === item.id || (item.id === 'more' && (isSubScreen || activeTab === 'shifts'));
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => navigateToTab(item.id)}
+                    className={`relative flex flex-col items-center justify-center py-0.5 px-2.5 rounded-2xl transition-all duration-200 active:scale-95 ${
+                      isActive ? 'text-slate-900' : 'text-slate-400 hover:text-slate-600'
+                    }`}
+                  >
+                    <div className="relative">
+                      <Icon className="w-5 h-5" strokeWidth={isActive ? 2.5 : 1.9} />
+                      {item.id === 'meds' && upcomingMedAlerts.length > 0 && (
+                        <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-extrabold flex items-center justify-center">
+                          {upcomingMedAlerts.length}
+                        </span>
+                      )}
+                    </div>
+                    <span className={`text-[11px] mt-1 ${isActive ? 'font-bold text-slate-900' : 'font-medium'}`}>
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+        </div>
       </div>
     </div>
   );
@@ -1335,7 +1554,7 @@ function HomeView({
                 >
                   <div>
                     <p className="text-sm font-bold text-slate-800">{m.name}</p>
-                    <p className="text-xs text-slate-500">Dosis: {m.dose} • {m.time}</p>
+                    <p className="text-xs text-slate-500">Dosis: {m.dose} • {formatTime12h(m.time)}</p>
                   </div>
                   <Pill className="w-4 h-4 text-amber-500" />
                 </button>
@@ -1387,7 +1606,7 @@ function HomeView({
                     {alert.name} • <span className="text-[#1C8A9E]">{alert.dose}</span>
                   </p>
                   <p className="text-[11px] text-amber-700 font-semibold">
-                    Hora: {alert.timeStr}{' '}
+                    Hora: {formatTime12h(alert.timeStr)}{' '}
                     {alert.status === 'overdue'
                       ? `(atrasado ${Math.abs(alert.diffMins)} min)`
                       : alert.diffMins <= 0
@@ -1552,49 +1771,69 @@ function HomeView({
         </div>
       </div>
 
-      {/* Últimos Reportes / Resumen rápido (inspirado en "Latest Report") */}
+      {/* Últimos Reportes / Resumen rápido */}
       <div>
         <h2 className="text-base font-bold text-slate-900 mb-3">Actividad Reciente</h2>
-        <div className="space-y-3">
-          <button
-            type="button"
+        <div className="space-y-3.5">
+          <div
             onClick={() => onNavigate('meds')}
-            className="w-full flex items-center gap-3.5 p-3.5 rounded-3xl bg-white border border-slate-100 shadow-2xs text-left active:scale-[0.99] transition"
+            className="cuida-card p-4 cursor-pointer active:scale-[0.99] transition space-y-3"
           >
-            <div className="w-12 h-12 rounded-2xl bg-[#E4ECF7] flex items-center justify-center shrink-0">
-              <Pill className="w-5 h-5 text-[#1C8A9E]" />
+            <div className="flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-[#E4ECF7] flex items-center justify-center shrink-0">
+                <Pill className="w-5 h-5 text-[#1C8A9E]" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-slate-900 truncate">
+                  {latestMed ? `Última toma: ${latestMed.name}` : 'Sin medicamentos hoy'}
+                </p>
+                <p className="text-xs text-slate-500 truncate mt-0.5">
+                  {latestMed
+                    ? `${latestMed.dose} • ${formatTime12h(latestMed.time)} por ${latestMed.createdBy}`
+                    : 'Toca para registrar una nueva toma'}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold text-slate-900 truncate">
-                {latestMed ? `Última toma: ${latestMed.name}` : 'Sin medicamentos hoy'}
-              </p>
-              <p className="text-xs text-slate-500 truncate mt-0.5">
-                {latestMed
-                  ? `${latestMed.dose} • ${latestMed.time} por ${latestMed.createdBy}`
-                  : 'Toca para registrar una nueva toma'}
-              </p>
+            <div className="cuida-card-divider pt-2.5 flex items-center justify-between">
+              <div className="flex items-center gap-3 text-slate-400">
+                <Pill className="w-4 h-4" />
+                <Clock className="w-4 h-4" />
+                <Bell className="w-4 h-4" />
+              </div>
+              <span className="cuida-pill-sky px-4 py-1.5 rounded-full text-white text-xs font-extrabold flex items-center gap-1">
+                Ver <ChevronRight className="w-3.5 h-3.5" />
+              </span>
             </div>
-            <ChevronRight className="w-4 h-4 text-slate-400" />
-          </button>
+          </div>
 
-          <button
-            type="button"
+          <div
             onClick={() => onNavigate('exams')}
-            className="w-full flex items-center gap-3.5 p-3.5 rounded-3xl bg-white border border-slate-100 shadow-2xs text-left active:scale-[0.99] transition"
+            className="cuida-card p-4 cursor-pointer active:scale-[0.99] transition space-y-3"
           >
-            <div className="w-12 h-12 rounded-2xl bg-[#EFE4F7] flex items-center justify-center shrink-0">
-              <FileText className="w-5 h-5 text-purple-700" />
+            <div className="flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-[#EFE4F7] flex items-center justify-center shrink-0">
+                <FileText className="w-5 h-5 text-purple-700" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-slate-900">Exámenes Médicos</p>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {pendingExamsCount === 0
+                    ? 'Todos los exámenes al día'
+                    : `${pendingExamsCount} examen${pendingExamsCount > 1 ? 'es' : ''} pendiente${pendingExamsCount > 1 ? 's' : ''}`}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold text-slate-900">Exámenes Médicos</p>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {pendingExamsCount === 0
-                  ? 'Todos los exámenes al día'
-                  : `${pendingExamsCount} examen${pendingExamsCount > 1 ? 'es' : ''} pendiente${pendingExamsCount > 1 ? 's' : ''}`}
-              </p>
+            <div className="cuida-card-divider pt-2.5 flex items-center justify-between">
+              <div className="flex items-center gap-3 text-slate-400">
+                <Paperclip className="w-4 h-4" />
+                <FileText className="w-4 h-4" />
+                <Eye className="w-4 h-4" />
+              </div>
+              <span className="cuida-pill-sky px-4 py-1.5 rounded-full text-white text-xs font-extrabold flex items-center gap-1">
+                Abrir <ChevronRight className="w-3.5 h-3.5" />
+              </span>
             </div>
-            <ChevronRight className="w-4 h-4 text-slate-400" />
-          </button>
+          </div>
         </div>
       </div>
     </div>
@@ -1925,7 +2164,7 @@ function LiquidsView({ liquids, todayFluidStats, patientName, onAdd, onUpdate, o
             return (
               <div
                 key={item.id}
-                className="p-4 rounded-3xl bg-white border border-slate-100 shadow-2xs flex items-start justify-between gap-3"
+                className="cuida-card p-4 space-y-3"
               >
                 <div className="flex items-start gap-3 min-w-0">
                   <div
@@ -1939,13 +2178,13 @@ function LiquidsView({ liquids, todayFluidStats, patientName, onAdd, onUpdate, o
                       <ArrowUpCircle className="w-5 h-5" />
                     )}
                   </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-sm font-bold text-slate-900">
                         {item.liquidType}
                       </span>
                       <span
-                        className={`text-xs font-extrabold px-2 py-0.5 rounded-lg ${
+                        className={`text-xs font-extrabold px-2.5 py-0.5 rounded-full ${
                           isIntake
                             ? 'bg-[#E0F2F7] text-[#1C8A9E]'
                             : 'bg-[#FDF2DC] text-amber-800'
@@ -1956,33 +2195,35 @@ function LiquidsView({ liquids, todayFluidStats, patientName, onAdd, onUpdate, o
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      {formatDateFriendly(item.date)} • {item.time}
+                      {formatDateFriendly(item.date)} • {formatTime12h(item.time)}
                     </p>
                     {item.notes && (
-                      <p className="text-xs text-slate-600 bg-slate-50 rounded-xl px-2.5 py-1.5 mt-1.5">
+                      <p className="text-xs text-slate-600 bg-white/80 border border-slate-200/60 rounded-xl px-2.5 py-1.5 mt-1.5">
                         {item.notes}
                       </p>
                     )}
-                    <AuditBadge createdBy={item.createdBy} createdAt={item.createdAt} />
                   </div>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(item)}
-                    className="p-2 text-slate-300 hover:text-[#1C8A9E] transition"
-                    title="Editar registro"
-                  >
-                    <Edit3 className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDelete(item.id)}
-                    className="p-2 text-slate-300 hover:text-rose-500 transition"
-                    title="Eliminar registro"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                <div className="cuida-card-divider pt-2 flex items-center justify-between gap-2">
+                  <AuditBadge createdBy={item.createdBy} createdAt={item.createdAt} />
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(item)}
+                      className="p-2 rounded-xl text-slate-400 hover:text-[#1C8A9E] hover:bg-white/80 transition"
+                      title="Editar registro"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDelete(item.id)}
+                      className="p-2 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50 transition"
+                      title="Eliminar registro"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -1992,7 +2233,7 @@ function LiquidsView({ liquids, todayFluidStats, patientName, onAdd, onUpdate, o
 
       {/* Modal rápido de registro */}
       {modalType && (
-        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
           <form
             onSubmit={handleSubmit}
             className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter max-h-[90vh] overflow-y-auto"
@@ -2108,12 +2349,9 @@ function LiquidsView({ liquids, todayFluidStats, patientName, onAdd, onUpdate, o
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-600 block mb-1">Hora</label>
-                <input
-                  type="time"
-                  value={time}
-                  onChange={(e) => setTime(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm"
-                />
+                <div className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 focus-within:border-[#1C8A9E] focus-within:bg-white transition">
+                  <Time12hInput value={time} onChange={setTime} />
+                </div>
               </div>
             </div>
 
@@ -2171,7 +2409,7 @@ function LiquidsView({ liquids, todayFluidStats, patientName, onAdd, onUpdate, o
             columns: ['Fecha', 'Hora', 'Tipo', 'Detalle', 'Cantidad (ml)', 'Notas', 'Registrado por'],
             rows: matched.map((l) => [
               l.date || '',
-              l.time || '',
+              formatTime12h(l.time || ''),
               l.category === 'ingesta' ? 'Ingesta' : 'Drenaje',
               l.liquidType || '',
               `${l.category === 'ingesta' ? '+' : '-'}${l.amountMl || 0}`,
@@ -2449,7 +2687,7 @@ function MedicationsView({
                       {alert.name} • <span className="text-[#1C8A9E]">{alert.dose}</span>
                     </p>
                     <p className="text-[11px] text-amber-700 font-semibold">
-                      Hora: {alert.timeStr}{' '}
+                      Hora: {formatTime12h(alert.timeStr)}{' '}
                       {alert.status === 'overdue'
                         ? `(atrasada ${Math.abs(alert.diffMins)} min)`
                         : alert.diffMins <= 0
@@ -2509,7 +2747,7 @@ function MedicationsView({
                           : 'bg-[#E0F2F7] text-[#1C8A9E]'
                       }`}
                     >
-                      {item.timeStr}
+                      {formatTime12h(item.timeStr)}
                     </span>
                     <div className="min-w-0">
                       <p
@@ -2521,7 +2759,7 @@ function MedicationsView({
                       </p>
                       <p className="text-[11px] text-slate-500">
                         {isTaken
-                          ? `Tomada a las ${item.takenRecord?.time || item.timeStr}`
+                          ? `Tomada a las ${formatTime12h(item.takenRecord?.time || item.timeStr)}`
                           : item.status === 'overdue'
                           ? `Atrasada (${Math.abs(item.diffMins)} min)`
                           : item.status === 'upcoming'
@@ -2562,43 +2800,48 @@ function MedicationsView({
             {medSchedules.map((sch: any) => (
               <div
                 key={sch.id}
-                className="p-3.5 rounded-2xl bg-white border border-slate-100 shadow-2xs flex items-start justify-between gap-2"
+                className="cuida-card p-4 space-y-2.5"
               >
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-extrabold text-slate-900 break-words">
+                <div className="min-w-0">
+                  <p className="text-sm font-extrabold text-slate-900 break-words">
                     {sch.name} <span className="text-[#1C8A9E]">• {sch.dose}</span>
                   </p>
-                  <div className="flex flex-wrap items-center gap-1 mt-1.5">
-                    <span className="text-[11px] text-slate-500 mr-1">
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                    <span className="text-[11px] font-semibold text-slate-500 mr-1">
                       {sch.dosesPerDay || sch.times?.length || 1}x/día:
                     </span>
                     {(sch.times || []).map((t: string, i: number) => (
                       <span
                         key={i}
-                        className="px-2 py-0.5 rounded-lg bg-[#E0F2F7] text-[#1C8A9E] text-[10px] font-extrabold"
+                        className="px-2.5 py-0.5 rounded-full bg-[#E0F2F7] text-[#1C8A9E] text-[10px] font-extrabold"
                       >
-                        {t}
+                        {formatTime12h(t)}
                       </span>
                     ))}
                   </div>
                 </div>
-                <div className="flex items-center gap-0.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => openEditScheduleModal(sch)}
-                    className="p-2 rounded-xl text-slate-400 hover:text-[#1C8A9E] hover:bg-slate-50"
-                    title="Editar horario"
-                  >
-                    <Edit3 className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteSchedule(sch.id)}
-                    className="p-2 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50"
-                    title="Eliminar medicamento programado"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                <div className="cuida-card-divider pt-2 flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-400 font-medium truncate">
+                    {sch.notes || 'Pauta diaria activa'}
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditScheduleModal(sch)}
+                      className="p-2 rounded-xl text-slate-400 hover:text-[#1C8A9E] hover:bg-white/80 transition"
+                      title="Editar horario"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteSchedule(sch.id)}
+                      className="p-2 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50 transition"
+                      title="Eliminar medicamento programado"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
@@ -2629,33 +2872,33 @@ function MedicationsView({
                 {items.map((med) => (
                   <div
                     key={med.id}
-                    className="relative p-4 rounded-3xl bg-white border border-slate-100 shadow-2xs"
+                    className="cuida-card relative p-4 space-y-2.5"
                   >
                     <span className="absolute -left-[21px] top-5 w-3.5 h-3.5 rounded-full bg-[#1C8A9E] border-2 border-white shadow-xs" />
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h3 className="text-sm font-extrabold text-slate-900">{med.name}</h3>
-                          <span className="px-2 py-0.5 rounded-lg bg-[#E0F2F7] text-[#1C8A9E] text-xs font-bold">
-                            {med.dose}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5 text-slate-400" />
-                          Suministrado a las <strong>{med.time}</strong>
-                        </p>
-                        {med.notes && (
-                          <p className="text-xs text-slate-600 bg-slate-50 rounded-xl px-2.5 py-1.5 mt-2">
-                            {med.notes}
-                          </p>
-                        )}
-                        <AuditBadge createdBy={med.createdBy} createdAt={med.createdAt} />
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <h3 className="text-sm font-extrabold text-slate-900">{med.name}</h3>
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#E0F2F7] text-[#1C8A9E] text-xs font-bold">
+                          {med.dose}
+                        </span>
                       </div>
+                      <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5 text-slate-400" />
+                        Suministrado a las <strong>{formatTime12h(med.time)}</strong>
+                      </p>
+                      {med.notes && (
+                        <p className="text-xs text-slate-600 bg-white/80 border border-slate-200/60 rounded-xl px-2.5 py-1.5 mt-2">
+                          {med.notes}
+                        </p>
+                      )}
+                    </div>
+                    <div className="cuida-card-divider pt-2 flex items-center justify-between gap-2">
+                      <AuditBadge createdBy={med.createdBy} createdAt={med.createdAt} />
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
                           onClick={() => openEditModal(med)}
-                          className="p-1.5 text-slate-300 hover:text-[#1C8A9E]"
+                          className="p-2 rounded-xl text-slate-400 hover:text-[#1C8A9E] hover:bg-white/80 transition"
                           title="Editar toma"
                         >
                           <Edit3 className="w-4 h-4" />
@@ -2663,7 +2906,7 @@ function MedicationsView({
                         <button
                           type="button"
                           onClick={() => onDelete(med.id)}
-                          className="p-1.5 text-slate-300 hover:text-rose-500"
+                          className="p-2 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50 transition"
                           title="Eliminar toma"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -2680,7 +2923,7 @@ function MedicationsView({
 
       {/* Modal de registro rápido (< 10 segundos) */}
       {showModal && (
-        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
           <form
             onSubmit={handleSubmit}
             className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter max-h-[90vh] overflow-y-auto"
@@ -2821,12 +3064,7 @@ function MedicationsView({
                     Ahora
                   </button>
                 </div>
-                <input
-                  type="time"
-                  value={time}
-                  onChange={(e) => setTime(e.target.value)}
-                  className="w-full min-w-0 bg-transparent text-sm font-extrabold text-slate-900 focus:outline-none"
-                />
+                <Time12hInput value={time} onChange={setTime} />
               </div>
             </div>
 
@@ -2853,7 +3091,7 @@ function MedicationsView({
 
       {/* Modal para programar medicamento con dosis al día y horas */}
       {showScheduleModal && (
-        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
           <form
             onSubmit={handleSaveSchedule}
             className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter max-h-[90vh] overflow-y-auto"
@@ -2935,15 +3173,12 @@ function MedicationsView({
                       <Clock className="w-3 h-3 text-[#1C8A9E]" />
                       Toma {idx + 1}
                     </span>
-                    <input
-                      type="time"
-                      required
+                    <Time12hInput
+                      compact
                       value={t}
-                      onChange={(e) => {
-                        const val = e.target.value;
+                      onChange={(val) => {
                         setSchTimes((prev) => prev.map((old, i) => (i === idx ? val : old)));
                       }}
-                      className="w-full min-w-0 bg-transparent text-sm font-extrabold text-slate-900 focus:outline-none"
                     />
                   </div>
                 ))}
@@ -2987,7 +3222,7 @@ function MedicationsView({
             columns: ['Fecha', 'Hora', 'Medicamento', 'Dosis', 'Observaciones', 'Registrado por'],
             rows: matched.map((m) => [
               m.date || '',
-              m.time || '',
+              formatTime12h(m.time || ''),
               m.name || '',
               m.dose || '',
               m.notes || '—',
@@ -3243,7 +3478,7 @@ function ShiftsView({
             >
               <div>
                 <h3 className="text-sm font-bold text-slate-900">{cs.slotLabel}</h3>
-                <p className="text-xs text-slate-500">{cs.range}</p>
+                <p className="text-xs text-slate-500">{formatTimeRange12h(cs.range)}</p>
                 <AuditBadge createdBy={cs.createdBy} createdAt={cs.createdAt} />
               </div>
               <div className="flex items-center gap-1.5">
@@ -3316,7 +3551,7 @@ function ShiftsView({
 
       {/* Modal bloque horario personalizado / editar turno */}
       {showCustomModal && (
-        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
           <form
             onSubmit={handleCreateOrUpdateShift}
             className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter"
@@ -3366,23 +3601,15 @@ function ShiftsView({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <span className="text-[11px] text-slate-500 block mb-1">Desde</span>
-                  <input
-                    type="time"
-                    required
-                    value={startTime}
-                    onChange={(e) => setStartTime(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-bold"
-                  />
+                  <div className="w-full px-3 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 focus-within:border-[#1C8A9E] focus-within:bg-white transition">
+                    <Time12hInput value={startTime} onChange={setStartTime} compact />
+                  </div>
                 </div>
                 <div>
                   <span className="text-[11px] text-slate-500 block mb-1">Hasta</span>
-                  <input
-                    type="time"
-                    required
-                    value={endTime}
-                    onChange={(e) => setEndTime(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-bold"
-                  />
+                  <div className="w-full px-3 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 focus-within:border-[#1C8A9E] focus-within:bg-white transition">
+                    <Time12hInput value={endTime} onChange={setEndTime} compact />
+                  </div>
                 </div>
               </div>
             </div>
@@ -3427,7 +3654,7 @@ function ShiftsView({
             rows: matched.map((s) => [
               s.date || '',
               s.slotLabel || '',
-              s.range || '',
+              formatTimeRange12h(s.range || ''),
               s.caregiverName || '',
               s.createdBy || 'Familiar',
             ]),
@@ -3456,6 +3683,14 @@ function MoreMenuView({
   const totalSpent = invoices.reduce((acc, inv) => acc + (Number(inv.amount) || 0), 0);
 
   const items = [
+    {
+      id: 'shifts',
+      title: 'Turnos Familiares',
+      subtitle: 'Organiza quién acompaña al paciente',
+      icon: Calendar,
+      bg: '#FDF2DC',
+      color: '#D97706',
+    },
     {
       id: 'exams',
       title: 'Exámenes Médicos',
@@ -3759,7 +3994,7 @@ function ExamsView({
             return (
               <div
                 key={exam.id}
-                className="p-4 rounded-3xl bg-white border border-slate-100 shadow-2xs space-y-2.5"
+                className="cuida-card p-4 space-y-3"
               >
                 <div className="flex items-start gap-3">
                   <button
@@ -3783,7 +4018,7 @@ function ExamsView({
                         {exam.name}
                       </h3>
                       <span
-                        className={`px-2.5 py-0.5 rounded-lg text-[10px] font-bold uppercase shrink-0 ${
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
                           done
                             ? 'bg-[#E1F7E3] text-emerald-700'
                             : 'bg-[#FDF2DC] text-amber-800'
@@ -3800,21 +4035,11 @@ function ExamsView({
                 </div>
 
                 {/* Acciones de resultado (Foto / PDF) */}
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-50 flex-wrap">
+                <div className="cuida-card-divider pt-2.5 flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2 flex-wrap">
-                    {exam.attachment && (
-                      <button
-                        type="button"
-                        onClick={() => onViewFile(exam.attachment)}
-                        className="px-3 py-1.5 rounded-xl bg-[#E0F2F7] text-[#1C8A9E] text-xs font-bold flex items-center gap-1.5"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        Ver resultado
-                      </button>
-                    )}
-                    <label className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer">
-                      <Upload className="w-3.5 h-3.5" />
-                      {exam.attachment ? 'Cambiar archivo' : 'Subir foto / PDF'}
+                    <label className="px-3 py-1.5 rounded-full bg-white/80 border border-slate-200/70 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-white transition">
+                      <Upload className="w-3.5 h-3.5 text-slate-500" />
+                      {exam.attachment ? 'Cambiar' : 'Adjuntar'}
                       <input
                         type="file"
                         accept="image/*,application/pdf"
@@ -3827,12 +4052,10 @@ function ExamsView({
                         }}
                       />
                     </label>
-                  </div>
-                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => openEditExam(exam)}
-                      className="p-1.5 text-slate-300 hover:text-[#1C8A9E]"
+                      className="p-2 rounded-full text-slate-400 hover:text-[#1C8A9E] hover:bg-white/80 transition"
                       title="Editar examen"
                     >
                       <Edit3 className="w-4 h-4" />
@@ -3840,12 +4063,22 @@ function ExamsView({
                     <button
                       type="button"
                       onClick={() => onDelete(exam.id)}
-                      className="p-1.5 text-slate-300 hover:text-rose-500"
+                      className="p-2 rounded-full text-slate-400 hover:text-rose-500 hover:bg-rose-50 transition"
                       title="Eliminar examen"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
+                  {exam.attachment && (
+                    <button
+                      type="button"
+                      onClick={() => onViewFile(exam.attachment)}
+                      className="cuida-pill-sky px-4 py-1.5 rounded-full text-white text-xs font-extrabold flex items-center gap-1.5 active:scale-95 transition"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      Ver
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -3855,7 +4088,7 @@ function ExamsView({
 
       {/* Modal para agregar exámenes en forma de check */}
       {showAddModal && (
-        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
           <form
             onSubmit={handleAdd}
             className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter max-h-[90vh] overflow-y-auto"
@@ -3949,7 +4182,7 @@ function ExamsView({
 
       {/* Modal Carrusel de Archivos de Exámenes Realizados */}
       {showRealizadosCarousel && (
-        <div className="fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
           <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[92vh] overflow-y-auto modal-sheet-enter">
             <div className="flex items-center justify-between gap-2">
               <div>
@@ -4111,7 +4344,7 @@ function ExamsView({
       )}
 
       {editingExam && (
-        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
           <form
             onSubmit={handleSaveEdit}
             className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter"
@@ -4578,7 +4811,7 @@ function InvoicesView({ invoices, patientName, onBack, onAdd, onUpdate, onViewFi
 
       {/* Modal nuevo gasto */}
       {showModal && (
-        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
           <form
             onSubmit={handleSubmit}
             className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter"
@@ -5042,7 +5275,7 @@ function SettingsView({
                         key={i}
                         className="px-2 py-0.5 rounded-lg bg-[#E0F2F7] text-[#1C8A9E] text-[10px] font-extrabold"
                       >
-                        {t}
+                        {formatTime12h(t)}
                       </span>
                     ))}
                   </div>
@@ -5076,7 +5309,7 @@ function SettingsView({
 
       {/* Modal para programar medicamento desde Configuración */}
       {showScheduleModal && (
-        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
           <form
             onSubmit={handleSaveSchedule}
             className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter max-h-[90vh] overflow-y-auto"
@@ -5158,15 +5391,12 @@ function SettingsView({
                       <Clock className="w-3 h-3 text-[#1C8A9E]" />
                       Toma {idx + 1}
                     </span>
-                    <input
-                      type="time"
-                      required
+                    <Time12hInput
+                      compact
                       value={t}
-                      onChange={(e) => {
-                        const val = e.target.value;
+                      onChange={(val) => {
                         setSchTimes((prev) => prev.map((old, i) => (i === idx ? val : old)));
                       }}
-                      className="w-full min-w-0 bg-transparent text-sm font-extrabold text-slate-900 focus:outline-none"
                     />
                   </div>
                 ))}
