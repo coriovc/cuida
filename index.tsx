@@ -1472,12 +1472,12 @@ export default function App() {
                 );
               })}
 
-              {/* Botón central + estilo píldora luminosa */}
+              {/* Botón central + estilo píldora luminosa azul */}
               <button
                 type="button"
                 onClick={() => setShowQuickDockMenu((prev) => !prev)}
                 aria-label="Acciones rápidas"
-                className="w-16 h-11 rounded-full bg-[radial-gradient(circle_at_center,#E2FBD7_0%,#BDF26B_58%,#9CE34F_100%)] text-slate-900 shadow-[0_6px_20px_-4px_rgba(163,230,53,0.75)] border border-white/80 flex items-center justify-center transition-all duration-200 active:scale-95 hover:brightness-105"
+                className="w-16 h-11 rounded-full bg-[radial-gradient(circle_at_center,#BAE6FD_0%,#60C9FA_55%,#0EA5E9_100%)] text-white shadow-[0_6px_20px_-4px_rgba(14,165,233,0.65)] border border-white/80 flex items-center justify-center transition-all duration-200 active:scale-95 hover:brightness-105"
               >
                 <Plus
                   className={`w-6 h-6 transition-transform duration-200 ${
