@@ -264,7 +264,7 @@ const Toast = ({ toast, onClose }) => {
   if (!toast) return null;
   const isError = toast.type === 'error';
   return (
-    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-sm animate-fade-in">
+    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-sm modal-sheet-enter">
       <div
         className={`flex items-center gap-3 px-4 py-3 rounded-2xl shadow-lg border ${
           isError
@@ -289,8 +289,8 @@ const Toast = ({ toast, onClose }) => {
 const ConfirmModal = ({ config, onCancel }) => {
   if (!config) return null;
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl p-6 w-full max-w-xs shadow-2xl border border-slate-100">
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 modal-backdrop-enter">
+      <div className="bg-white rounded-3xl p-6 w-full max-w-xs shadow-2xl border border-slate-100 modal-sheet-enter">
         <h3 className="text-lg font-bold text-slate-900 mb-2">{config.title}</h3>
         <p className="text-sm text-slate-500 mb-6 leading-relaxed">{config.message}</p>
         <div className="flex gap-3">
@@ -319,7 +319,7 @@ const FileViewerModal = ({ file, onClose }) => {
   if (!file) return null;
   const isPdf = file.type === 'application/pdf';
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex flex-col">
+    <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex flex-col modal-backdrop-enter">
       <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 bg-slate-900 text-white border-b border-white/10">
         <div className="min-w-0 pr-4">
           <p className="text-sm font-semibold truncate">{file.name || 'Documento adjunto'}</p>
@@ -542,13 +542,44 @@ export default function App() {
 
   // Navegación y UI global
   const [activeTab, setActiveTab] = useState('home'); // home | liquids | meds | shifts | more | exams | history | invoices | settings
+  const [navDirection, setNavDirection] = useState<'forward' | 'backward' | 'fade'>('fade');
   const [toast, setToast] = useState(null);
   const [confirmModal, setConfirmModal] = useState(null);
   const [viewingFile, setViewingFile] = useState(null);
   const [globalSearch, setGlobalSearch] = useState('');
 
+  const mainScrollRef = useRef<HTMLElement | null>(null);
   const syncErrorShownRef = useRef(false);
   const notifiedMedsRef = useRef<Set<string>>(new Set());
+
+  const TAB_ORDER: Record<string, number> = {
+    home: 0,
+    liquids: 1,
+    meds: 2,
+    shifts: 3,
+    more: 4,
+    exams: 5,
+    history: 5,
+    invoices: 5,
+    settings: 5,
+  };
+
+  const navigateToTab = (nextTab: string) => {
+    if (nextTab === activeTab) return;
+    const currentOrder = TAB_ORDER[activeTab] ?? 0;
+    const nextOrder = TAB_ORDER[nextTab] ?? 0;
+    if (nextOrder > currentOrder) {
+      setNavDirection('forward');
+    } else if (nextOrder < currentOrder) {
+      setNavDirection('backward');
+    } else {
+      setNavDirection('fade');
+    }
+    setActiveTab(nextTab);
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  };
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -894,8 +925,18 @@ export default function App() {
         <ConfirmModal config={confirmModal} onCancel={() => setConfirmModal(null)} />
         <FileViewerModal file={viewingFile} onClose={() => setViewingFile(null)} />
 
-        {/* Contenido Principal con scroll suave */}
-        <main className="flex-1 overflow-y-auto pb-28 px-5 pt-6">
+        {/* Contenido Principal con transición suave y direccional */}
+        <main ref={mainScrollRef} className="flex-1 overflow-y-auto overflow-x-hidden pb-28 px-5 pt-6">
+          <div
+            key={activeTab}
+            className={
+              navDirection === 'forward'
+                ? 'page-enter-forward'
+                : navDirection === 'backward'
+                ? 'page-enter-backward'
+                : 'page-enter-fade'
+            }
+          >
           {activeTab === 'home' && (
             <HomeView
               activeCaregiver={activeCaregiver}
@@ -924,7 +965,7 @@ export default function App() {
               pendingExamsCount={pendingExamsCount}
               globalSearch={globalSearch}
               setGlobalSearch={setGlobalSearch}
-              onNavigate={setActiveTab}
+              onNavigate={navigateToTab}
               onSwitchUser={() => setActiveCaregiver(null)}
             />
           )}
@@ -1028,7 +1069,7 @@ export default function App() {
               onAddCaregiver={handleAddCaregiver}
               onUpdateCaregiver={handleUpdateCaregiver}
               onDeleteCaregiver={handleDeleteCaregiver}
-              onNavigate={setActiveTab}
+              onNavigate={navigateToTab}
               onSwitchUser={() => setActiveCaregiver(null)}
             />
           )}
@@ -1037,7 +1078,7 @@ export default function App() {
             <ExamsView
               exams={exams}
               patientName={patient?.fullName}
-              onBack={() => setActiveTab('more')}
+              onBack={() => navigateToTab('more')}
               onAdd={(data) => addRecord('exams', data, 'Examen médico agregado')}
               onUpdate={(id, data) => updateRecord('exams', id, data, 'Examen actualizado')}
               onToggleStatus={(exam) =>
@@ -1070,7 +1111,7 @@ export default function App() {
           {activeTab === 'history' && (
             <HistoryView
               patient={patient}
-              onBack={() => setActiveTab('more')}
+              onBack={() => navigateToTab('more')}
               onSave={async (updated) => {
                 const payload = {
                   ...updated,
@@ -1097,7 +1138,7 @@ export default function App() {
             <InvoicesView
               invoices={invoices}
               patientName={patient?.fullName}
-              onBack={() => setActiveTab('more')}
+              onBack={() => navigateToTab('more')}
               onAdd={async (data, file) => {
                 let attachment = null;
                 if (file) {
@@ -1146,9 +1187,10 @@ export default function App() {
                 })
               }
               onResetAll={resetAllData}
-              onBack={() => setActiveTab('more')}
+              onBack={() => navigateToTab('more')}
             />
           )}
+          </div>
         </main>
 
         {/* Barra de Navegación Inferior (Bottom Navigation estilo imagen de referencia) */}
@@ -1167,14 +1209,14 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`flex flex-col items-center justify-center py-1 px-3 rounded-2xl transition-all active:scale-95 ${
+                onClick={() => navigateToTab(item.id)}
+                className={`flex flex-col items-center justify-center py-1 px-3 rounded-2xl transition-all duration-300 ease-out active:scale-95 ${
                   isActive ? 'text-[#1C8A9E]' : 'text-[#8A94A6] hover:text-slate-600'
                 }`}
               >
                 <div
-                  className={`relative p-1.5 rounded-xl transition-colors ${
-                    isActive ? 'bg-[#E0F2F7]/80' : 'bg-transparent'
+                  className={`relative p-1.5 rounded-xl transition-all duration-300 ease-out ${
+                    isActive ? 'bg-[#E0F2F7]/85 scale-105' : 'bg-transparent scale-100'
                   }`}
                 >
                   <Icon className="w-5 h-5" strokeWidth={isActive ? 2.4 : 1.9} />
@@ -1571,7 +1613,7 @@ function PdfReportModal({ open, onClose, title, records, onGenerate }: any) {
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-end sm:items-center justify-center">
-      <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4">
+      <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-lg font-extrabold text-slate-900">Descargar Reporte PDF</h3>
@@ -1876,10 +1918,10 @@ function LiquidsView({ liquids, todayFluidStats, patientName, onAdd, onUpdate, o
 
       {/* Modal rápido de registro */}
       {modalType && (
-        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
           <form
             onSubmit={handleSubmit}
-            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold text-slate-900">
@@ -2564,10 +2606,10 @@ function MedicationsView({
 
       {/* Modal de registro rápido (< 10 segundos) */}
       {showModal && (
-        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
           <form
             onSubmit={handleSubmit}
-            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold text-slate-900">
@@ -2737,10 +2779,10 @@ function MedicationsView({
 
       {/* Modal para programar medicamento con dosis al día y horas */}
       {showScheduleModal && (
-        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
           <form
             onSubmit={handleSaveSchedule}
-            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold text-slate-900">
@@ -3200,10 +3242,10 @@ function ShiftsView({
 
       {/* Modal bloque horario personalizado / editar turno */}
       {showCustomModal && (
-        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
           <form
             onSubmit={handleCreateOrUpdateShift}
-            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4"
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold text-slate-900">
@@ -3739,10 +3781,10 @@ function ExamsView({
 
       {/* Modal para agregar exámenes en forma de check */}
       {showAddModal && (
-        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
           <form
             onSubmit={handleAdd}
-            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <div>
@@ -3833,8 +3875,8 @@ function ExamsView({
 
       {/* Modal Carrusel de Archivos de Exámenes Realizados */}
       {showRealizadosCarousel && (
-        <div className="fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center">
-          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
+          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[92vh] overflow-y-auto modal-sheet-enter">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-lg font-extrabold text-slate-900">Exámenes Realizados</h3>
@@ -3995,10 +4037,10 @@ function ExamsView({
       )}
 
       {editingExam && (
-        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
           <form
             onSubmit={handleSaveEdit}
-            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4"
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold text-slate-900">Editar Examen</h3>
@@ -4462,10 +4504,10 @@ function InvoicesView({ invoices, patientName, onBack, onAdd, onUpdate, onViewFi
 
       {/* Modal nuevo gasto */}
       {showModal && (
-        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
           <form
             onSubmit={handleSubmit}
-            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4"
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold text-slate-900">
@@ -4960,10 +5002,10 @@ function SettingsView({
 
       {/* Modal para programar medicamento desde Configuración */}
       {showScheduleModal && (
-        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center modal-backdrop-enter">
           <form
             onSubmit={handleSaveSchedule}
-            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 modal-sheet-enter max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold text-slate-900">
