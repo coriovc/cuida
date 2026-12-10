@@ -1254,6 +1254,13 @@ export default function App() {
 
           {activeTab === 'settings' && (
             <SettingsView
+              activeCaregiver={activeCaregiver}
+              caregivers={caregivers}
+              onAddCaregiver={handleAddCaregiver}
+              onUpdateCaregiver={handleUpdateCaregiver}
+              onDeleteCaregiver={handleDeleteCaregiver}
+              onSwitchUser={() => setActiveCaregiver(null)}
+              onNavigate={navigateToTab}
               dataCounts={{
                 liquids: liquids.length,
                 medications: medications.length,
@@ -2052,7 +2059,7 @@ function LiquidsView({ liquids, todayFluidStats, patientName, onAdd, onUpdate, o
         <button
           type="button"
           onClick={() => setShowPdfModal(true)}
-          className="px-3 py-2 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1.5 hover:bg-slate-200 active:scale-95 transition shrink-0"
+          className="cuida-btn-pill px-3.5 py-2 rounded-full font-bold text-xs flex items-center gap-1.5 hover:bg-slate-50 active:scale-95 transition shrink-0"
         >
           <Download className="w-3.5 h-3.5" />
           PDF
@@ -2061,7 +2068,7 @@ function LiquidsView({ liquids, todayFluidStats, patientName, onAdd, onUpdate, o
 
       {/* Selector de período: Día / Semana / Mes */}
       <div className="space-y-2">
-        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-100">
+        <div className="cuida-seg-track grid grid-cols-3 gap-1">
           {[
             { id: 'day', label: 'Día' },
             { id: 'week', label: 'Semana' },
@@ -2071,9 +2078,9 @@ function LiquidsView({ liquids, todayFluidStats, patientName, onAdd, onUpdate, o
               key={p.id}
               type="button"
               onClick={() => setBalancePeriod(p.id as 'day' | 'week' | 'month')}
-              className={`py-2 rounded-xl text-xs font-extrabold transition-all duration-200 ${
+              className={`py-2 rounded-full text-xs font-extrabold transition-all duration-200 ${
                 balancePeriod === p.id
-                  ? 'bg-white text-[#1C8A9E] shadow-xs'
+                  ? 'cuida-seg-active'
                   : 'text-slate-500 hover:text-slate-700'
               }`}
             >
@@ -2112,7 +2119,7 @@ function LiquidsView({ liquids, todayFluidStats, patientName, onAdd, onUpdate, o
         <button
           type="button"
           onClick={() => openModal('ingesta')}
-          className="py-3.5 px-4 rounded-2xl bg-[#1C8A9E] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm active:scale-95 transition"
+          className="cuida-btn-gradient py-3 px-4 rounded-full font-bold text-sm flex items-center justify-center gap-2 active:scale-95 transition"
         >
           <ArrowDownCircle className="w-5 h-5" />
           + Ingesta
@@ -2120,15 +2127,15 @@ function LiquidsView({ liquids, todayFluidStats, patientName, onAdd, onUpdate, o
         <button
           type="button"
           onClick={() => openModal('drenaje')}
-          className="py-3.5 px-4 rounded-2xl bg-[#E68A3E] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm active:scale-95 transition"
+          className="cuida-btn-pill py-3 px-4 rounded-full font-bold text-sm text-amber-700 flex items-center justify-center gap-2 active:scale-95 transition"
         >
-          <ArrowUpCircle className="w-5 h-5" />
+          <ArrowUpCircle className="w-5 h-5 text-amber-600" />
           + Drenaje / Orina
         </button>
       </div>
 
       {/* Filtros */}
-      <div className="flex gap-2">
+      <div className="cuida-seg-track inline-flex gap-1">
         {[
           { id: 'all', label: 'Todos' },
           { id: 'ingesta', label: 'Ingesta' },
@@ -2137,10 +2144,10 @@ function LiquidsView({ liquids, todayFluidStats, patientName, onAdd, onUpdate, o
           <button
             key={f.id}
             onClick={() => setFilter(f.id)}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+            className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${
               filter === f.id
-                ? 'bg-slate-900 text-white'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                ? 'cuida-seg-active'
+                : 'text-slate-500 hover:text-slate-700'
             }`}
           >
             {f.label}
@@ -2621,26 +2628,26 @@ function MedicationsView({
           <button
             type="button"
             onClick={() => setShowPdfModal(true)}
-            className="px-3 py-2 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1.5 hover:bg-slate-200 active:scale-95 transition shrink-0"
+            className="cuida-btn-pill px-3.5 py-2 rounded-full font-bold text-xs flex items-center gap-1.5 hover:bg-slate-50 active:scale-95 transition shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
             PDF
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
             onClick={openScheduleModal}
-            className="w-full py-2.5 px-3 rounded-2xl bg-[#FDF2DC] text-amber-900 font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition"
+            className="cuida-btn-pill w-full py-2.5 px-3 rounded-full font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition"
           >
-            <Bell className="w-4 h-4 shrink-0" />
+            <Bell className="w-4 h-4 shrink-0 text-[#1C8A9E]" />
             <span>Planificar horario</span>
           </button>
           <button
             type="button"
             onClick={openQuickModal}
-            className="w-full py-2.5 px-3 rounded-2xl bg-[#1C8A9E] text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition"
+            className="cuida-btn-gradient w-full py-2.5 px-3 rounded-full font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition"
           >
             <Plus className="w-4 h-4 shrink-0" />
             <span>Registrar toma</span>
@@ -2778,7 +2785,7 @@ function MedicationsView({
                     <button
                       type="button"
                       onClick={() => markAgendaTaken(item)}
-                      className="px-3 py-1.5 rounded-xl bg-[#1C8A9E] text-white text-[11px] font-bold shrink-0 active:scale-95"
+                      className="cuida-pill-sky px-3.5 py-1.5 rounded-full text-white text-[11px] font-extrabold shrink-0 active:scale-95 transition"
                     >
                       Tomar
                     </button>
@@ -3932,7 +3939,7 @@ function ExamsView({
           <button
             type="button"
             onClick={() => setShowPdfModal(true)}
-            className="px-2.5 py-2.5 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1 hover:bg-slate-200 active:scale-95 transition"
+            className="cuida-btn-pill px-3 py-2 rounded-full font-bold text-xs flex items-center gap-1 active:scale-95 transition"
           >
             <Download className="w-3.5 h-3.5" />
             PDF
@@ -3940,7 +3947,7 @@ function ExamsView({
           <button
             type="button"
             onClick={openAddModal}
-            className="px-3 py-2.5 rounded-2xl bg-[#1C8A9E] text-white font-bold text-xs flex items-center gap-1 shadow-sm active:scale-95 transition"
+            className="cuida-btn-gradient px-3.5 py-2 rounded-full font-bold text-xs flex items-center gap-1 active:scale-95 transition"
           >
             <Plus className="w-4 h-4" />
             Agregar
@@ -3950,7 +3957,7 @@ function ExamsView({
 
       {/* Filtros + Botón Realizados (Carrusel de archivos) */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex gap-1.5 flex-wrap">
+        <div className="cuida-seg-track inline-flex gap-1 flex-wrap">
           {[
             { id: 'all', label: `Todos (${exams.length})` },
             { id: 'pendiente', label: 'Pendientes' },
@@ -3959,8 +3966,8 @@ function ExamsView({
             <button
               key={f.id}
               onClick={() => setFilter(f.id)}
-              className={`px-3 py-2 rounded-xl text-xs font-bold transition ${
-                filter === f.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
+              className={`px-3 py-1.5 rounded-full text-xs font-bold transition ${
+                filter === f.id ? 'cuida-seg-active' : 'text-slate-500 hover:text-slate-700'
               }`}
             >
               {f.label}
@@ -3971,9 +3978,9 @@ function ExamsView({
         <button
           type="button"
           onClick={openRealizadosCarousel}
-          className="px-3.5 py-2 rounded-xl bg-[#E1F7E3] text-emerald-800 border border-emerald-200 text-xs font-extrabold flex items-center gap-1.5 active:scale-95 transition shrink-0"
+          className="cuida-status-done px-3.5 py-2 rounded-full text-xs font-extrabold flex items-center gap-1.5 active:scale-95 transition shrink-0 shadow-2xs"
         >
-          <Eye className="w-3.5 h-3.5" />
+          <span className="w-2 h-2 rounded-full bg-emerald-500" />
           Realizados ({realizedWithFiles.length})
         </button>
       </div>
@@ -4018,12 +4025,15 @@ function ExamsView({
                         {exam.name}
                       </h3>
                       <span
-                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
-                          done
-                            ? 'bg-[#E1F7E3] text-emerald-700'
-                            : 'bg-[#FDF2DC] text-amber-800'
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1.5 shrink-0 ${
+                          done ? 'cuida-status-done' : 'cuida-status-pending'
                         }`}
                       >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            done ? 'bg-emerald-500' : 'border border-dashed border-sky-500'
+                          }`}
+                        />
                         {done ? 'Realizado' : 'Pendiente'}
                       </span>
                     </div>
@@ -4037,7 +4047,7 @@ function ExamsView({
                 {/* Acciones de resultado (Foto / PDF) */}
                 <div className="cuida-card-divider pt-2.5 flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <label className="px-3 py-1.5 rounded-full bg-white/80 border border-slate-200/70 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-white transition">
+                    <label className="cuida-btn-upload px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-white transition">
                       <Upload className="w-3.5 h-3.5 text-slate-500" />
                       {exam.attachment ? 'Cambiar' : 'Adjuntar'}
                       <input
@@ -5107,6 +5117,13 @@ function CaregiversManager({ caregivers, activeCaregiver, onAdd, onUpdate, onDel
 }
 
 function SettingsView({
+  activeCaregiver,
+  caregivers = [],
+  onAddCaregiver,
+  onUpdateCaregiver,
+  onDeleteCaregiver,
+  onSwitchUser,
+  onNavigate,
   dataCounts,
   medSchedules = [],
   onAddSchedule,
@@ -5119,6 +5136,9 @@ function SettingsView({
   const [acceptedRisk, setAcceptedRisk] = useState(false);
   const [confirmWord, setConfirmWord] = useState('');
   const [resetting, setResetting] = useState(false);
+  const caregiversSectionRef = useRef<HTMLDivElement | null>(null);
+  const schedulesSectionRef = useRef<HTMLDivElement | null>(null);
+  const countsSectionRef = useRef<HTMLDivElement | null>(null);
 
   // Programar medicamentos desde Configuración
   const [showScheduleModal, setShowScheduleModal] = useState(false);
@@ -5217,17 +5237,138 @@ function SettingsView({
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-3">
-        <button onClick={onBack} className="p-2.5 rounded-2xl bg-slate-100 text-slate-600">
+        <button onClick={onBack} className="cuida-btn-pill p-2.5 rounded-full text-slate-600 active:scale-95 transition">
           <ChevronLeft className="w-5 h-5" />
         </button>
         <div>
           <h1 className="text-xl font-extrabold text-slate-900">Configuración</h1>
-          <p className="text-xs text-slate-500">Medicamentos programados, datos y reinicio</p>
+          <p className="text-xs text-slate-500">Perfil, cuidadores, medicamentos y sistema</p>
         </div>
       </div>
 
+      {/* Tarjeta de menú de Configuración estilo perfil */}
+      <div className="cuida-card p-3 space-y-1.5">
+        {/* Cabecera de perfil del cuidador activo */}
+        <div className="rounded-2xl border border-slate-200/70 bg-white/90 p-3.5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-base font-extrabold text-slate-900 truncate">
+              {activeCaregiver?.name || 'Cuidador'}
+            </p>
+            <p className="text-xs text-slate-400 font-medium truncate">
+              {activeCaregiver?.role || 'Familiar'} • PIN activo
+            </p>
+          </div>
+          <div className="p-0.5 rounded-full bg-gradient-to-tr from-amber-400 via-pink-500 to-indigo-500 shrink-0 shadow-xs">
+            <div
+              className="w-11 h-11 rounded-full flex items-center justify-center text-white font-extrabold text-sm border-2 border-white"
+              style={{ backgroundColor: activeCaregiver?.color || '#1C8A9E' }}
+            >
+              {(activeCaregiver?.name || 'C').slice(0, 1).toUpperCase()}
+            </div>
+          </div>
+        </div>
+
+        {/* Filas de menú */}
+        <div className="space-y-0.5 pt-1">
+          <button
+            type="button"
+            onClick={() => onNavigate?.('history')}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-slate-100/80 hover:bg-slate-100 text-left transition"
+          >
+            <span className="flex items-center gap-3 text-sm font-bold text-slate-900">
+              <UserCheck className="w-4 h-4 text-slate-800" />
+              Ficha del Paciente
+            </span>
+            <ChevronRight className="w-4 h-4 text-slate-400" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => schedulesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl hover:bg-slate-100/70 text-left transition"
+          >
+            <span className="flex items-center gap-3 text-sm font-semibold text-slate-800">
+              <Pill className="w-4 h-4 text-slate-500" />
+              Programar Medicamentos
+            </span>
+            <span
+              onClick={(e) => {
+                e.stopPropagation();
+                openScheduleModal();
+              }}
+              className="w-6 h-6 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-white"
+              title="Programar nuevo"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => caregiversSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl hover:bg-slate-100/70 text-left transition"
+          >
+            <span className="flex items-center gap-3 text-sm font-semibold text-slate-800">
+              <Users className="w-4 h-4 text-slate-500" />
+              Cuidadores y PINs
+            </span>
+            <span className="px-2.5 py-0.5 rounded-lg bg-[#86EFAC]/70 text-emerald-900 text-[11px] font-extrabold">
+              ⚡ {caregivers.length} ACTIVOS
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => countsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl hover:bg-slate-100/70 text-left transition"
+          >
+            <span className="flex items-center gap-3 text-sm font-semibold text-slate-800">
+              <Activity className="w-4 h-4 text-slate-500" />
+              Registros en Base de Datos
+            </span>
+            <span className="text-xs font-bold text-slate-400">{totalRecords}</span>
+          </button>
+        </div>
+
+        <div className="cuida-card-divider pt-1.5 mt-1.5 space-y-0.5">
+          <button
+            type="button"
+            onClick={onSwitchUser}
+            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl hover:bg-rose-50/70 text-left text-sm font-semibold text-slate-800 hover:text-rose-600 transition"
+          >
+            <LogOut className="w-4 h-4 text-slate-500" />
+            Cambiar de Cuidador / Salir
+          </button>
+        </div>
+      </div>
+
+      {/* Tarjeta de Cuidadores y PINs (como las demás tarjetas) */}
+      <div ref={caregiversSectionRef} className="cuida-card p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-extrabold text-slate-500 uppercase flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5 text-[#1C8A9E]" />
+              Cuidadores y PINs
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Agrega, edita o elimina accesos familiares con PIN
+            </p>
+          </div>
+          <span className="cuida-status-done px-2.5 py-1 rounded-full text-[11px] font-extrabold shrink-0">
+            {caregivers.length} activos
+          </span>
+        </div>
+        <CaregiversManager
+          caregivers={caregivers}
+          activeCaregiver={activeCaregiver}
+          onAdd={onAddCaregiver}
+          onUpdate={onUpdateCaregiver}
+          onDelete={onDeleteCaregiver}
+        />
+      </div>
+
       {/* Sección Programar Medicamentos (sincronizada con la pestaña Medicamentos) */}
-      <div className="p-4 rounded-3xl bg-white border border-slate-100 shadow-2xs space-y-3">
+      <div ref={schedulesSectionRef} className="cuida-card p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <p className="text-xs font-extrabold text-slate-500 uppercase flex items-center gap-1.5">
@@ -5241,7 +5382,7 @@ function SettingsView({
           <button
             type="button"
             onClick={openScheduleModal}
-            className="px-3 py-2 rounded-2xl bg-[#1C8A9E] text-white text-xs font-bold flex items-center gap-1 shrink-0 active:scale-95 transition"
+            className="cuida-btn-gradient px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1 shrink-0 active:scale-95 transition"
           >
             <Plus className="w-3.5 h-3.5" />
             Programar
@@ -5427,7 +5568,7 @@ function SettingsView({
       )}
 
       {/* Resumen actual en MySQL */}
-      <div className="p-4 rounded-3xl bg-white border border-slate-100 shadow-2xs space-y-2">
+      <div ref={countsSectionRef} className="cuida-card p-4 space-y-2">
         <p className="text-xs font-extrabold text-slate-500 uppercase">Registros almacenados</p>
         <div className="grid grid-cols-2 gap-2 text-xs text-slate-700">
           <div className="p-2.5 rounded-2xl bg-slate-50">
